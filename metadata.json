@@ -1,0 +1,6 @@
+{
+  "name": "Heavenly Player",
+  "description": "An iPad- and desktop-friendly local web video player for anime, movies, and TV with MKV playback, libass subtitles, audio EQ, video controls, and anime tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

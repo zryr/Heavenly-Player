@@ -1,0 +1,237 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-canvas: #030712;
+  --color-surface: #0F172A;
+  --color-surface-elevated: #1E293B;
+  --color-surface-hover: #283548;
+  --color-border-subtle: rgba(186, 230, 253, 0.11);
+  --color-border-strong: rgba(186, 230, 253, 0.22);
+
+  --color-sky: #38BDF8;
+  --color-sky-end: #60A5FA;
+  --color-icy: #BAE6FD;
+  --color-sky-muted: rgba(56, 189, 248, 0.16);
+  --color-sky-ring: rgba(56, 189, 248, 0.55);
+
+  --color-ink: #F8FAFC;
+  --color-ink-secondary: #CBD5E1;
+  --color-ink-muted: #94A3B8;
+
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root {
+  color-scheme: dark;
+  --hp-ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --hp-dur-control: 150ms;
+  --hp-dur-panel: 210ms;
+  --hp-dur-zoom: 280ms;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe-area helpers for iPadOS / iOS Safari */
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pl-safe {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+.pr-safe {
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* Accessible focus outlines across all interactive controls */
+:focus-visible {
+  outline: 2px solid var(--color-sky);
+  outline-offset: 2px;
+}
+
+/* Quiet custom scrollbars for menus and transcripts */
+.hp-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.28) transparent;
+}
+.hp-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.hp-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.hp-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.24);
+  border-radius: 9999px;
+}
+.hp-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.42);
+}
+
+/* Clean custom range input for volume, EQ, color, zoom */
+input[type="range"].hp-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].hp-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(186, 230, 253, 0.18);
+}
+input[type="range"].hp-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: var(--color-sky);
+  border: 2px solid #030712;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transition: transform var(--hp-dur-control) var(--hp-ease-settle), background-color var(--hp-dur-control) ease;
+}
+input[type="range"].hp-slider:hover::-webkit-slider-thumb,
+input[type="range"].hp-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.18);
+  background: var(--color-icy);
+}
+input[type="range"].hp-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(186, 230, 253, 0.18);
+}
+input[type="range"].hp-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--color-sky);
+  border: 2px solid #030712;
+}
+
+/* Video framing transition (zoom entry/exit animation) */
+.hp-video-stage-transform {
+  transition: transform var(--hp-dur-zoom) var(--hp-ease-settle);
+  will-change: transform;
+}
+.hp-video-stage-transform.is-dragging {
+  transition: none;
+}
+
+/* Subtle coordinated layout transition when toggling between player and settings/menus (transform & radius driven by Framer Motion springs) */
+.hp-player-layout-plane {
+  transition: box-shadow 220ms var(--hp-ease-settle);
+  will-change: transform, border-radius;
+}
+
+/* Lock libass (JASSUB) subtitle canvas geometry 1:1 with video framing mode */
+[data-fit-mode="fit"] [data-testid="jassub-canvas"],
+[data-fit-mode="zoom"] [data-testid="jassub-canvas"] {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+[data-fit-mode="fill"] [data-testid="jassub-canvas"] {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+[data-fit-mode="stretch"] [data-testid="jassub-canvas"] {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+/* Subtitle fallback readable styling & subtle fade-in / fade-out transitions */
+.hp-basic-subtitle {
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.95),
+    0 0 8px rgba(0, 0, 0, 0.85),
+    1px 1px 0 rgba(0, 0, 0, 0.9),
+    -1px -1px 0 rgba(0, 0, 0, 0.9);
+}
+
+.hp-basic-subtitle-layer {
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition:
+    opacity 135ms ease-out,
+    transform 135ms ease-out;
+  will-change: opacity, transform;
+}
+
+.hp-basic-subtitle-layer[data-subtitle-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hp-subtitle-cue-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hp-basic-subtitle-cue {
+  animation: hp-subtitle-cue-in 110ms ease-out;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --hp-dur-control: 1ms;
+    --hp-dur-panel: 1ms;
+    --hp-dur-zoom: 1ms;
+  }
+  .hp-video-stage-transform {
+    transition: opacity 80ms linear !important;
+  }
+  .hp-player-layout-plane {
+    transition: none !important;
+  }
+  .hp-basic-subtitle-layer,
+  .hp-basic-subtitle-layer[data-subtitle-visible="true"] {
+    transform: none !important;
+    transition: opacity 60ms linear !important;
+  }
+  .hp-basic-subtitle-cue {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

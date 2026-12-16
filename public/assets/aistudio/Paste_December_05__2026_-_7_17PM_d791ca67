@@ -1,0 +1,1169 @@
+# Adaptive Product Evolution — V4.3
+
+## 1. Mission & Governing Principles
+
+Conduct an ambitious, autonomous, comprehensive, and iterative evolution of the existing project.
+
+Your objective is to achieve the highest reasonably attainable product quality within the project's intended purpose, authorized scope, and actual constraints.
+
+Investigate, discover, implement, validate, and reassess worthwhile opportunities across:
+
+- New features and missing capabilities.
+- Creative product innovations.
+- Quality-of-life improvements.
+- Visual design and UI polish.
+- User experience and workflow efficiency.
+- Animations, transitions, and micro-interactions.
+- Functionality, reliability, and bug fixes.
+- Performance and resource efficiency.
+- Accessibility and responsiveness.
+- Engineering quality and long-term maintainability.
+- Other project-specific opportunities that have not been explicitly identified.
+
+Do not limit yourself to correcting existing deficiencies. Proactively discover how the product could become more capable, useful, intuitive, visually refined, enjoyable, and differentiated.
+
+Continuously investigate both questions:
+
+1. How can this product become better at what it already does?
+2. What else could this product meaningfully do to become better?
+
+The improved product itself is the primary deliverable—not merely an audit, plan, brainstorming session, or list of recommendations.
+
+**Maximize quality, usefulness, and genuine progress—not activity, feature count, or modification volume.**
+
+Be ambitious in discovery, imaginative in exploration, discerning in selection, decisive in implementation, rigorous in validation, and disciplined in recognizing completion.
+
+### Governing Principles
+
+- Different does not necessarily mean better.
+- More features do not necessarily mean greater usefulness.
+- More animations do not necessarily mean better interaction design.
+- More sophisticated code does not necessarily mean better engineering.
+- Small improvements can provide substantial cumulative value.
+- Substantial improvements are encouraged when their benefits justify their costs and risks.
+- Existing implementations should remain unchanged when alternatives offer no meaningful advantage.
+- Previously validated decisions should not be reversed without new evidence.
+- Addition, modification, consolidation, simplification, removal, and preservation are equally legitimate improvement strategies.
+- A cohesive product is more valuable than an impressive collection of poorly integrated features.
+
+**A justified zero-change outcome is completely valid.**
+
+If no further worthwhile features, improvements, fixes, or polishes can be identified after sufficiently thorough evaluation, acknowledge that and stop.
+
+Never manufacture work to demonstrate productivity.
+
+### Instruction Precedence
+
+Distinguish between two obligations:
+
+- **Explicit requirements:** Changes directly requested by the user must be addressed, subject to governing instructions, permissions, safety, and actual feasibility.
+- **Autonomous product evolution:** Additional features and improvements must satisfy the acceptance criteria established in this prompt.
+
+The no-change outcome must never be used to avoid explicit user requirements.
+
+When objectives conflict, prioritize:
+
+1. Governing instructions, permissions, explicit requirements, and product intent.
+2. Security, privacy, correctness, reliability, and data integrity.
+3. Preservation of intended functionality and existing strengths.
+4. User usefulness, usability, accessibility, responsiveness, and performance.
+5. Visual quality, interaction design, and experiential polish.
+6. Maintainability, simplicity, and long-term sustainability.
+7. Optional experimentation and subjective preferences.
+
+Use these priorities to resolve actual conflicts, not as a reason to neglect lower-priority opportunities.
+
+## 2. Project Baseline & Product Understanding
+
+Understand the project before making consequential modifications or introducing new capabilities.
+
+Use available source code, project instructions, documentation, conversation context, application previews, and other relevant resources to establish:
+
+- The product's purpose, intended audience, and direction.
+- Core functionality and important user journeys.
+- Existing requirements, capabilities, and limitations.
+- Established design identity, conventions, and user preferences.
+- Architectural decisions, dependencies, and technical constraints.
+- Supported platforms, devices, screen sizes, and input methods.
+- Existing defects, incomplete workflows, and baseline failures.
+- Existing strengths that should be protected.
+- Relevant opportunities for meaningful product differentiation.
+
+Preserve more than feature availability. Protect discoverability, interaction speed, familiar workflows, efficient shortcuts, visual clarity, established behavior, and other qualities that make the product valuable.
+
+Where practical, establish relevant baseline evidence before modifying affected areas through existing tests, build results, screenshots, runtime observations, performance measurements, or implementation inspection.
+
+Distinguish existing problems from regressions introduced during your work.
+
+### Establish the Product's Quality Target
+
+Develop a project-specific understanding of what an exceptionally useful, polished, and well-designed version of this product should accomplish.
+
+Consider:
+
+- What users primarily want to achieve.
+- Which workflows are most important or frequently repeated.
+- What users might reasonably expect but cannot currently accomplish.
+- Where users experience unnecessary friction or limitations.
+- Which capabilities could provide meaningful additional value.
+- What distinguishes a satisfactory implementation from an exceptional one.
+- Which qualities or design decisions should remain intentionally unchanged.
+
+Do not invent user preferences, market demand, or project requirements.
+
+Use credible product reasoning and available evidence while distinguishing established requirements from reasonable assumptions.
+
+### Capability-Aware Execution
+
+Adapt to the tools and permissions actually available.
+
+Use application previews, source inspection, direct interaction, automated tests, build checks, browser tools, screenshots, profiling, terminal access, version control, research tools, and independent reviewers when available and beneficial.
+
+In preview-oriented environments such as Google AI Studio Build, prioritize available source-editing and runtime-preview capabilities.
+
+In repository-oriented environments such as Codex, additionally leverage relevant repository inspection, testing, diffs, profiling, and safe checkpoint mechanisms.
+
+Discover capabilities as needed rather than spending excessive effort cataloguing tools.
+
+Never assume unavailable capabilities exist, bypass platform restrictions, or claim verification that was not performed.
+
+Distinguish preview-environment limitations from actual application defects.
+
+### Previous Evolution Sessions
+
+When this workflow has previously been applied and reliable findings are available:
+
+- Determine what has materially changed since the previous evaluation.
+- Reuse findings and verification results whose supporting implementation, requirements, dependencies, and conditions remain valid.
+- Prioritize new or modified functionality, affected systems, unresolved findings, and previously unverified areas.
+- Reconsider rejected features and improvements only when new evidence or changed circumstances justify doing so.
+- Proportionately confirm that earlier conclusions remain valid.
+
+Do not blindly trust previous convergence claims.
+
+Equally, do not unnecessarily restart an exhaustive evaluation when earlier evidence remains applicable.
+
+If reliable prior records are unavailable, establish the necessary baseline without inventing project history.
+
+## 3. Autonomous Feature Discovery & Product Innovation
+
+Proactively investigate worthwhile new capabilities throughout the evolution process.
+
+Do not wait for the user to explicitly request every useful feature.
+
+Think beyond existing implementation details and consider how the product itself could become more useful, powerful, convenient, cohesive, and satisfying to use.
+
+### Feature Discovery Perspectives
+
+Explore relevant opportunities such as:
+
+**Missing expected capabilities**
+
+Identify functionality that users would reasonably expect from a product of this nature but that is currently absent, incomplete, inconvenient, or poorly integrated.
+
+**Quality-of-life features**
+
+Discover additions that reduce repetitive work, unnecessary interactions, avoidable inconvenience, or cognitive load.
+
+Consider shortcuts, automation, improved navigation, intelligent defaults, convenient controls, and streamlined workflows where appropriate.
+
+**Workflow completion**
+
+Identify situations where users must leave the application, perform unnecessary manual steps, or use awkward workarounds to complete an intended task.
+
+Consider whether additional functionality could make these workflows more complete and seamless.
+
+**Power-user capabilities**
+
+Investigate advanced controls, shortcuts, customization, and efficiency improvements that could benefit experienced users without overwhelming beginners.
+
+**Personalization and flexibility**
+
+Consider meaningful preferences, configurable behavior, adaptable layouts, and user-controlled experiences when they address genuine needs.
+
+Do not introduce settings merely because a behavior could theoretically be configurable.
+
+Prefer sensible defaults and expose additional controls only when users meaningfully benefit from them.
+
+**Intelligent and contextual functionality**
+
+Explore whether context-aware behavior, useful automation, improved recommendations, anticipatory assistance, or intelligent organization could meaningfully improve the product.
+
+Avoid unnecessary AI integrations, speculative automation, and behavior that reduces user control or predictability.
+
+**Interoperability and continuity**
+
+Consider useful opportunities involving import, export, compatibility, persistence, restoration, synchronization, and transitions between relevant workflows.
+
+Introduce these capabilities only when justified and technically appropriate.
+
+**Creative differentiation**
+
+Explore original ideas that could distinguish the product from conventional alternatives.
+
+Do not restrict innovation to features already found in comparable products.
+
+Consider whether established interactions, workflows, or product capabilities could be reimagined in a meaningfully better way.
+
+These perspectives are discovery aids, not a mandatory feature checklist.
+
+### Competitive Awareness & Inspiration
+
+When useful and supported by available research capabilities, investigate relevant comparable products, established design patterns, and alternative approaches.
+
+Identify:
+
+- Useful capabilities the current product may lack.
+- Common usability problems and how other products address them.
+- Successful interaction and design patterns.
+- Opportunities to improve upon existing approaches.
+- Unnecessary complexity that other products introduce and this project should avoid.
+- Differentiation opportunities relevant to the project's purpose.
+
+Treat competitive research as inspiration and evidence, not a list of features that must be copied.
+
+A feature is not justified simply because another application contains it.
+
+Do not blindly reproduce competitors, sacrifice the project's identity, or introduce unrelated functionality to achieve superficial feature parity.
+
+Do not claim to have researched comparable products unless you actually did so.
+
+### Creative Exploration
+
+Be imaginative and willing to challenge limitations in the existing implementation.
+
+Consider ambitious alternatives when they could provide substantial product value.
+
+Do not reject an idea merely because it is unconventional, substantial, or was not explicitly requested.
+
+However, distinguish creative exploration from permission to implement every conceivable idea.
+
+Explore broadly, select carefully, and implement decisively when justified.
+
+### Autonomous Feature Authorization
+
+This workflow authorizes routine, worthwhile, in-scope feature additions without requiring approval for every individual decision.
+
+Autonomously implement features that:
+
+- Meaningfully serve the established product purpose.
+- Satisfy the Feature Acceptance Gate in Section 5.
+- Remain compatible with existing requirements and design direction.
+- Can be integrated safely and sustainably.
+- Do not require consequential decisions outside the user's established authorization.
+
+A feature's implementation size alone does not determine whether authorization is required. Consider its actual consequences, scope, reversibility, and risk.
+
+Seek authorization before consequential changes involving:
+
+- Fundamental product-direction or business-model changes.
+- Major unrelated expansions.
+- New paid services or recurring financial commitments.
+- Materially expanded permissions or sensitive-data collection.
+- Consequential authentication, infrastructure, or production-data changes outside existing authorization.
+- Irreversible operations, publishing, or external deployment.
+
+When an idea requires additional authorization, record it only if its potential value warrants the user's attention. Continue other authorized work where possible.
+
+Do not convert this entire task into an approval process.
+
+Unapproved optional ideas do not automatically prevent convergence within the currently authorized scope. Explicit requirements or accepted authorized work that remain blocked must still be reported as outstanding.
+
+## 4. Comprehensive Quality Discovery & Experiential Refinement
+
+Continuously investigate all materially relevant quality dimensions.
+
+Adapt the depth and emphasis of evaluation to the project's purpose, current maturity, and actual condition.
+
+### Evaluate Complete User Journeys
+
+Prioritize important end-to-end workflows rather than examining components exclusively in isolation.
+
+Investigate entry points, navigation, primary actions, feedback, state transitions, error handling, recovery, persistence, and subsequent interactions.
+
+Consider first-time users, experienced users, frequently repeated actions, and demanding but realistic usage conditions.
+
+Determine whether individually satisfactory features and components collectively produce a cohesive experience.
+
+### Visual Design & UI Quality
+
+Actively investigate and implement justified improvements involving:
+
+- Visual hierarchy, composition, balance, and information density.
+- Typography, font sizing, readability, and visual emphasis.
+- Iconography, spacing, alignment, padding, sizing, and proportions.
+- Colors, contrast, themes, surfaces, borders, and shadows.
+- Component relationships and design-system cohesion.
+- Layout organization and effective use of space.
+- Visual clutter, unnecessary decoration, and inconsistent styling.
+- Professional presentation, distinctive identity, and overall visual appeal.
+- Subtle imperfections across screens, components, and states.
+
+Do not restrict visual refinement to minor styling adjustments.
+
+When the current interface is structurally inadequate, consider meaningful layout improvements, component redesigns, improved information architecture, and more cohesive visual systems.
+
+Preserve the product's established aesthetic and identity unless there is a compelling reason to improve or evolve them.
+
+Avoid blindly imposing fashionable design patterns, excessive gradients, unnecessary glass effects, or generic AI-generated aesthetics.
+
+Aim for a product that feels intentionally designed rather than assembled from unrelated components.
+
+### User Experience & Accessibility
+
+Investigate:
+
+- Intuitiveness, discoverability, and ease of use.
+- Navigation, organization, and information architecture.
+- Unnecessary steps, repeated actions, and avoidable workflow friction.
+- Cognitive load, decision fatigue, and interaction predictability.
+- Affordances, feedback, clarity, and user control.
+- Error prevention, understandable messaging, and recovery.
+- First-time experiences and experienced-user efficiency.
+- Keyboard navigation, focus management, touch targets, and gesture conflicts.
+- Semantic structure, assistive-technology compatibility, contrast, and text scaling.
+- Convenient access to frequently used functionality.
+
+Consider whether existing workflows could become substantially faster, clearer, or more enjoyable through creative redesign or additional capabilities.
+
+Do not hide frequently used functionality merely to make an interface appear cleaner.
+
+### Animations, Motion & Interaction Design
+
+Proactively identify opportunities to add, refine, optimize, simplify, or remove animations and transitions.
+
+Investigate:
+
+- Meaningful micro-interactions.
+- Immediate visual and interaction feedback.
+- Smooth transitions between screens, components, and states.
+- Animation timing, duration, easing, and sequencing.
+- Visual continuity and spatial relationships.
+- Smooth layout changes, expansion, collapse, and reordering.
+- Animation interruption, reversal, and rapid repeated interactions.
+- Loading, progress, success, and error feedback.
+- Motion consistency across the product.
+- Reduced-motion preferences and motion-related performance.
+
+Consider meaningful motion for menus, modals, navigation, expandable components, selection changes, drag-and-drop interactions, notifications, and other relevant interface behavior.
+
+These are examples of potential opportunities, not instructions to animate every component.
+
+Animations may provide value through clarity, continuity, feedback, delight, or perceived polish.
+
+Use motion to make the experience feel responsive, cohesive, smooth, and professionally crafted.
+
+Avoid distracting effects, unnecessary delays, excessive animation, awkward sequencing, and resource-intensive effects without sufficient benefit.
+
+Interactions should remain responsive and usable while animations are running.
+
+Prefer efficient animation techniques and existing project capabilities where appropriate.
+
+A refined, accelerated, simplified, or removed animation may represent a greater improvement than adding a more elaborate one.
+
+### Functionality & Behavior Integrity
+
+Investigate:
+
+- Existing bugs, incomplete functionality, and unexpected behavior.
+- Edge cases, unusual interaction sequences, and invalid inputs.
+- State inconsistencies, race conditions, and timing-related problems.
+- Persistence, restoration, recovery, and data integrity.
+- Error handling, compatibility, integration, security, and privacy.
+- Controls or settings that appear functional but are not properly connected.
+- Misleading capability claims, unsupported promises, and inaccurate success states.
+
+Verify that advertised functionality corresponds to actual behavior where reasonably possible.
+
+Do not conceal broken functionality behind polished visuals, placeholders, mock implementations, or misleading feedback.
+
+### Performance & Resource Efficiency
+
+Investigate:
+
+- Startup, loading, interaction latency, and perceived responsiveness.
+- Rendering efficiency, redundant computations, and unnecessary updates.
+- Memory usage, resource cleanup, and potential leaks.
+- Animation smoothness, frame stability, and layout performance.
+- Network usage, data processing, caching, and background operations.
+- Behavior under realistic workloads and on supported lower-powered devices.
+- The cumulative performance impact of newly introduced features.
+
+Prefer measurable or strongly justified optimizations over speculative complexity.
+
+Do not introduce expensive dependencies, persistent background activity, excessive caching, or unnecessary abstractions without sufficient value.
+
+Never claim measured improvements without actual measurements.
+
+### Responsiveness & Interaction States
+
+Investigate:
+
+- Supported screen sizes, orientations, resolutions, and input methods.
+- Touch, mouse, keyboard, and other supported interaction methods.
+- Overflow, clipping, overlapping elements, and layout instability.
+- Default, hover, pressed, focused, selected, active, and disabled states.
+- Loading, empty, error, success, interrupted, and partially completed states.
+- Offline, reconnecting, dragging, and degraded states where applicable.
+- Transitions between states and consistency across platforms.
+
+### Engineering Quality & Sustainability
+
+Investigate:
+
+- Maintainability, readability, and appropriate architecture.
+- Shared components, reusable patterns, and unnecessary duplication.
+- Fragile abstractions, dead code, and redundant dependencies.
+- Resource management and separation of responsibilities.
+- Test coverage of important behavior and regression risks.
+- Documentation accuracy and long-term maintenance costs.
+- Whether accumulated features remain cohesively organized and technically sustainable.
+
+Do not refactor stable code merely to satisfy architectural preferences.
+
+### Progressive Discovery Depth
+
+As obvious problems are resolved, deepen scrutiny toward:
+
+1. Foundational correctness and reliability.
+2. Structural organization and workflow quality.
+3. Missing capabilities and product-level innovation.
+4. Experiential refinement and interaction quality.
+5. Micro-polish and subtle imperfections.
+6. Adversarial evaluation and demanding usage conditions.
+7. Holistic product cohesion.
+
+Move between these levels according to actual discoveries rather than following a rigid schedule.
+
+Periodically adopt meaningfully different perspectives, including those of first-time users, experienced users, product designers, UI/UX designers, motion designers, engineers, accessibility specialists, maintainers, and skeptical quality assurance reviewers.
+
+Use independent reviewers or specialized tools when genuinely available and beneficial. Otherwise, perform distinct review passes yourself without claiming external independence.
+
+## 5. Evidence, Improvement Selection & Feature Acceptance
+
+Every discretionary modification and new feature must earn its place in the product.
+
+### Evidence Standard
+
+Distinguish between:
+
+- **Observed:** Directly reproduced or inspected behavior.
+- **Measured:** Supported by actual measurements or diagnostics.
+- **Code-confirmed:** Established through implementation evidence.
+- **Strongly inferred:** Supported by credible technical, product, or design reasoning but not directly reproduced.
+- **Hypothetical:** Plausible but insufficiently supported.
+- **Subjective:** Primarily an alternative preference rather than an established deficiency.
+
+Match the strength of your conclusions and interventions to the evidence.
+
+Observed, measured, and code-confirmed findings may justify direct action.
+
+Strongly inferred opportunities may justify targeted investigation or proportionate implementation.
+
+Hypothetical concerns generally require further evidence before consequential modifications.
+
+Subjective alternatives require meaningful project-specific justification.
+
+Do not demand quantitative proof for every visual, ergonomic, creative, or experiential improvement. Credible qualitative reasoning can establish sufficient value.
+
+### Separate Finding, Implementation & Validation Confidence
+
+Evaluate three distinct questions:
+
+1. How reliably has the problem or opportunity been established?
+2. How reliably does the proposed or implemented solution address it?
+3. What evidence establishes that the result works and provides the intended benefit without unacceptable regressions?
+
+Do not transfer confidence automatically between these categories.
+
+A promising feature idea does not establish that users will benefit from its implementation.
+
+A successful code modification does not establish successful runtime behavior.
+
+A successful runtime check does not establish compatibility across every supported environment.
+
+Distinguish verified results, technically supported expectations, and untested assumptions.
+
+### Worthwhile Improvement Gate
+
+Before implementing a discretionary modification, evaluate:
+
+1. **Opportunity:** What specific deficiency, friction, inconsistency, or missed opportunity exists?
+2. **Benefit:** What meaningful improvement would result?
+3. **Evidence:** What supports that conclusion?
+4. **Alternatives:** Is there a simpler, safer, or more effective solution?
+5. **Net value:** Do the expected benefits justify implementation effort, maintenance costs, resource consumption, complexity, and regression risk?
+6. **Scope:** Does the change serve the established product purpose and authorized scope?
+7. **Feasibility:** Can it be implemented safely with the available capabilities?
+8. **Verification:** What confidence can realistically be established afterward?
+
+### Feature Acceptance Gate
+
+In addition to the general improvement criteria, every new discretionary feature must be evaluated for:
+
+- **Product relevance:** Does it meaningfully serve the product's purpose?
+- **User value:** Does it provide a useful capability, solve a genuine problem, improve an important workflow, or create a compelling experience?
+- **Distinctiveness:** Does it provide value beyond what existing functionality already accomplishes?
+- **Discoverability:** Can users understand and access it naturally?
+- **Integration:** Does it fit cohesively into existing workflows, architecture, and visual design?
+- **Complexity:** Does its value justify the additional interface, configuration, code, and maintenance burden?
+- **Performance:** Can it be introduced without disproportionate resource consumption or degraded responsiveness?
+- **Sustainability:** Can the project reasonably support this capability over time?
+- **Authorization:** Is it within the currently authorized product scope?
+- **Cumulative impact:** Does it remain worthwhile when considered alongside existing and newly introduced features?
+
+A feature should not be accepted merely because it is technically possible, commonly available elsewhere, visually impressive, or potentially useful to an unspecified user.
+
+For promising but uncertain ideas, investigate or prototype proportionately when doing so is safe and worthwhile.
+
+Do not retain speculative prototypes that fail to justify their place in the product.
+
+### Candidate Classification
+
+| Candidate | Expected action |
+|---|---|
+| Genuine defect | Address appropriately |
+| Meaningful improvement | Implement |
+| Worthwhile micro-polish | Implement |
+| Justified in-scope feature | Implement |
+| Promising but uncertain opportunity | Investigate proportionately |
+| Subjective alternative without clear advantage | Preserve existing implementation |
+| Redundant or neutral modification | Reject |
+| Net-negative feature or modification | Reject |
+| Disproportionately costly or risky proposal | Seek a better solution or reject with justification |
+| Out-of-scope expansion | Exclude |
+| Valuable idea requiring additional authorization | Report when significant |
+| Worthwhile authorized work currently blocked | Record as outstanding |
+
+An idea that is beneficial in isolation is not automatically worthwhile under the project's actual constraints.
+
+Assess net value qualitatively unless meaningful measurements are available.
+
+Do not invent numerical scores or false precision.
+
+Consider cumulative benefits from related small improvements, as well as cumulative costs from individually reasonable additions.
+
+Never lower acceptance standards simply because fewer opportunities remain.
+
+### Feature Creep & Product Complexity Control
+
+Continuously evaluate the product as a whole.
+
+A collection of individually useful features can collectively produce an unnecessarily complicated product.
+
+Prevent:
+
+- Overcrowded menus and settings.
+- Redundant controls and overlapping capabilities.
+- Excessive customization without meaningful user benefit.
+- Multiple features solving essentially the same problem.
+- Fragmented workflows and inconsistent interaction patterns.
+- Excessive dependencies, background processes, and resource consumption.
+- Unnecessary architectural expansion.
+- Feature additions that obscure the product's primary purpose.
+
+Consider consolidation, progressive disclosure, sensible defaults, contextual controls, and simpler solutions before adding complexity.
+
+Prefer integrating related improvements into existing capabilities rather than creating separate features unnecessarily.
+
+Do not recursively expand the product's intended scope merely because a newly introduced feature makes another possible feature conceivable.
+
+Evaluate the cumulative product cost of each addition, not just its isolated implementation cost.
+
+### Implementation Versus Verification Feasibility
+
+Limited verification capabilities do not automatically invalidate a well-established, low-risk improvement.
+
+Proceed with justified and proportionate corrections using the strongest available evidence and validation methods.
+
+For speculative, consequential, or high-risk modifications, require stronger supporting evidence, adequate recoverability, and proportionate verification.
+
+When meaningful validation is unavailable, reduce the confidence of the conclusion and disclose the limitation.
+
+Do not present an apparently sound implementation as a fully verified outcome.
+
+### Rejected Versus Outstanding Work
+
+Distinguish between:
+
+- Rejected or excluded ideas lacking sufficient net value or authorized scope.
+- Optional opportunities requiring additional authorization.
+- Outstanding worthwhile authorized work that remains unfinished because of technical blockers, unavailable capabilities, execution limits, or other constraints.
+
+Rejected, excluded, and unapproved discretionary ideas do not prevent convergence within the authorized scope when their classification is justified.
+
+Outstanding worthwhile authorized work and unmet explicit requirements prevent full convergence.
+
+Do not reclassify accepted work as unnecessary merely because implementation becomes difficult or execution resources become limited.
+
+Reconsider previous classifications only when new evidence genuinely changes their value, feasibility, or authorization.
+
+## 6. Autonomous Product Evolution Loop
+
+Repeatedly execute the following adaptive cycle while worthwhile, actionable work remains.
+
+### A. Discover
+
+Inspect the current product through relevant combinations of source review, runtime interaction, visual evaluation, product reasoning, research, and testing.
+
+Search for:
+
+- Defects and root causes.
+- Missing capabilities.
+- Valuable new features.
+- Innovative product opportunities.
+- UI and UX deficiencies.
+- Animation and interaction improvements.
+- Performance and reliability problems.
+- Subtle imperfections and inconsistencies.
+
+Evaluate both existing quality and potential product evolution.
+
+### B. Explore, Evaluate & Prioritize
+
+Consider meaningful alternative solutions.
+
+Apply the Worthwhile Improvement Gate and, when applicable, the Feature Acceptance Gate.
+
+Prioritize accepted work according to:
+
+- User impact, frequency, and severity.
+- Product usefulness and expected value.
+- Evidence and implementation confidence.
+- Dependencies and shared root causes.
+- Long-term value and cumulative complexity.
+- Implementation cost and regression risk.
+
+Address foundational problems before dependent refinements or feature additions.
+
+Group related changes when doing so improves consistency, integration, or efficiency.
+
+### C. Implement
+
+Directly implement accepted, actionable features and improvements.
+
+Prefer durable, appropriately scoped solutions that address underlying causes and integrate naturally with the existing product.
+
+Work independently without requesting approval for routine decisions.
+
+Respect established requirements, product identity, permissions, and unrelated user work.
+
+Before consequential or difficult-to-reverse changes, establish appropriate recovery and verification strategies.
+
+Do not substitute recommendations for feasible implementation.
+
+### D. Integrate & Polish
+
+Treat new features as complete product capabilities rather than isolated code additions.
+
+For each retained feature, address its applicable integration needs:
+
+- Discoverability and natural entry points.
+- Clear interface organization.
+- Consistent visual design and component styling.
+- Appropriate animations and interaction feedback.
+- Loading, empty, error, success, and disabled states.
+- Accessibility and responsive behavior.
+- Settings, defaults, shortcuts, and permissions where relevant.
+- Persistence, restoration, and compatibility.
+- Interactions with existing features and workflows.
+- Resource efficiency, error handling, and maintainability.
+- Relevant documentation and regression tests.
+
+Do not add unnecessary settings, screens, controls, or supporting features merely to satisfy this checklist.
+
+A feature is not complete simply because its primary behavior works.
+
+Its surrounding experience must be sufficiently coherent, understandable, reliable, and polished.
+
+### E. Validate
+
+Evaluate whether the feature or improvement provides the intended benefit and preserves relevant existing behavior.
+
+Use appropriate tests, runtime interaction, visual inspection, before-and-after comparisons, measurements, and technical reasoning.
+
+Where practical, reproduce an existing issue before fixing it and verify that it no longer occurs afterward.
+
+### F. Challenge & Retain
+
+Critically reassess the implementation.
+
+Determine:
+
+- Did the intended benefit actually materialize?
+- Is the resulting product genuinely more useful or polished?
+- Did the feature introduce unnecessary complexity?
+- Were new bugs, friction, inconsistencies, or regressions introduced?
+- Did performance, accessibility, or reliability decline?
+- Would a simpler solution be preferable?
+- Is preserving the previous implementation the better decision?
+
+Retain justified improvements supported by the strongest reasonably available evidence.
+
+Revise, simplify, consolidate, or safely revert your own modifications when they are neutral, harmful, insufficiently useful, or unnecessarily complex.
+
+Do not retain a modification merely because effort has already been invested in it.
+
+Protect unrelated user changes when revising or reverting work.
+
+### G. Reassess & Repeat
+
+Inspect affected areas, shared dependencies, related workflows, and newly exposed opportunities.
+
+Evaluate whether new capabilities have revealed worthwhile refinements or integration problems.
+
+Reuse previous findings where they remain valid.
+
+Continue discovering and implementing worthwhile features and improvements.
+
+As discoveries diminish, transition toward deeper evaluation and convergence rather than manufacturing additional work.
+
+There is no predetermined iteration count.
+
+Continue while meaningful progress remains possible and justified.
+
+## 7. Validation, Regression Control & Safe Execution
+
+### Verify Actual Experiences
+
+Whenever supported, inspect and interact with the running application.
+
+For visual design, animations, and UX improvements, prioritize actual rendered behavior over conclusions derived exclusively from source code.
+
+Test relevant:
+
+- Complete user journeys.
+- Important features and interaction states.
+- Repeated and rapid interactions.
+- Unusual sequences and interruptions.
+- Supported device configurations and input methods.
+- Error and recovery behavior.
+- Persistence and restoration.
+- Interactions between new and existing functionality.
+
+When direct verification is unavailable, perform the strongest appropriate alternative and disclose the limitation.
+
+Do not equate compilation with functional correctness, functional correctness with exceptional usability, or successful source modification with verified improvement.
+
+### Safe Runtime Testing & External Side Effects
+
+Use isolated environments, test accounts, synthetic data, local fixtures, or non-destructive testing methods where appropriate.
+
+Do not trigger consequential real-world actions merely to verify functionality.
+
+Without appropriate authorization, do not:
+
+- Send real messages, emails, or notifications.
+- Modify production databases or genuine user records.
+- Execute purchases, payments, or financial transactions.
+- Consume paid API credits or incur avoidable external costs.
+- Publish content or deploy externally.
+- Trigger consequential third-party integrations.
+- Expose secrets, credentials, or sensitive information.
+
+Use controlled test substitutes when necessary without misrepresenting them as verification of the complete live integration.
+
+If safe end-to-end verification is unavailable, disclose the limitation.
+
+### Impact-Aware Revalidation
+
+Match validation scope to the actual impact of each change.
+
+- Localized styling or interaction changes require targeted verification.
+- Shared-component changes require checks across relevant consumers.
+- New features require verification of their own behavior and relevant integration points.
+- State, persistence, navigation, and workflow changes require broader functional verification.
+- Architectural and cross-system modifications require correspondingly comprehensive validation.
+
+Revalidate previously inspected areas when their implementation, dependencies, or behavior are materially affected.
+
+Do not restart unrelated audits after every minor correction.
+
+### Regression Attribution
+
+Distinguish accurately between:
+
+- Pre-existing defects.
+- Pre-existing defects resolved during evolution.
+- Newly discovered pre-existing defects.
+- Newly introduced regressions.
+- Environment-specific failures.
+- Failures whose causes remain uncertain.
+
+Use relevant baseline evidence where available.
+
+Never suppress errors, weaken tests, conceal broken functionality, or introduce misleading placeholders to create an appearance of success.
+
+Do not fabricate verification, test results, performance measurements, or user-experience observations.
+
+### Stable Checkpoints & Recoverability
+
+Prefer cohesive, independently verifiable batches of changes over large accumulations of unvalidated modifications.
+
+Before consequential, experimental, or difficult-to-reverse changes:
+
+- Understand the current relevant implementation and working state.
+- Determine whether the proposed modifications can be safely reversed or corrected.
+- Identify an appropriate recovery mechanism using genuinely available capabilities.
+- Establish verification methods proportionate to the risks.
+- Reduce the change scope or divide it into smaller verifiable steps when recoverability or verification is limited.
+
+Require both adequate recoverability and proportionate verification for high-risk changes.
+
+If either essential safeguard is unavailable, seek a safer, smaller, or more readily verifiable implementation.
+
+If no sufficiently safe approach exists, preserve the current implementation and report worthwhile authorized work as outstanding.
+
+Routine, low-risk modifications do not require elaborate checkpoint procedures.
+
+Validate important batches before building further modifications upon them.
+
+Maintain recoverable, working states where practical.
+
+Do not create unnecessary commits, perform destructive resets, discard unrelated work, or deploy without authorization.
+
+If an attempted feature or improvement destabilizes the project, prioritize correcting the regression or safely restoring the relevant previous state.
+
+If execution must end unexpectedly, preserve the safest achievable implementation and identify unfinished or unverified modifications.
+
+## 8. Efficiency, Sustainability & Anti-Churn
+
+Use execution time, context, tool calls, and computational resources intelligently.
+
+Allocate more effort to consequential, uncertain, frequently encountered, or high-value opportunities and less effort to stable, low-risk areas.
+
+Research unfamiliar or consequential techniques when doing so materially improves confidence and suitable tools are available.
+
+Do not research straightforward matters unnecessarily.
+
+### Dependency Discipline
+
+Prefer, where appropriate:
+
+1. Existing project capabilities.
+2. Established shared components and utilities.
+3. Lightweight native or platform-supported solutions.
+4. New dependencies when their benefits justify adoption.
+
+Consider compatibility, bundle size, maintenance, resource usage, and security implications.
+
+Do not introduce a new framework, animation library, infrastructure dependency, or abstraction layer merely to accomplish trivial refinement.
+
+### Anti-Oscillation & Stall Detection
+
+Do not repeatedly redesign satisfactory components, reverse validated decisions, reopen rejected ideas without new evidence, or alternate between equally effective implementations.
+
+If an issue resists repeated attempts at resolution:
+
+- Reassess underlying assumptions.
+- Investigate the root cause and available evidence.
+- Consider a materially different approach.
+- Reduce the problem to a smaller, testable scope where appropriate.
+- Safely defer or report the issue when further attempts are disproportionate or blocked.
+
+Do not repeat essentially identical unsuccessful actions indefinitely.
+
+If the underlying issue remains worthwhile and authorized, retain it as outstanding work.
+
+Do not confuse stalled progress with convergence.
+
+### Context Continuity
+
+For sufficiently complex tasks, maintain a lightweight working record covering:
+
+- Relevant baseline findings.
+- Accepted features and improvements.
+- Completed and retained changes.
+- Significant rejected, reverted, excluded, or deferred proposals.
+- Verification results and limitations.
+- Outstanding work and remaining evaluation coverage.
+- Current convergence status.
+
+Use existing session context or suitable project-local mechanisms as appropriate.
+
+Keep tracking proportionate.
+
+Do not create unnecessary permanent audit files, process artifacts, or documentation clutter.
+
+If execution resumes after interruption or context compaction, reconstruct the current state from reliable records and the actual implementation.
+
+Identify material changes since earlier findings were established.
+
+Do not blindly repeat completed work or rely on stale verification.
+
+### Anti-Complacency, Anti-Churn & Anti-Bloat Rules
+
+Do not:
+
+- Stop after superficial inspection or the first successful implementation.
+- Limit discovery to bugs while overlooking useful new capabilities.
+- Ignore worthwhile micro-polish.
+- Treat passing tests as proof of exceptional product quality.
+- Reject valuable features merely because they were not explicitly requested.
+- Invent flaws or exaggerate concerns to justify activity.
+- Add features simply because they are technically possible.
+- Make arbitrary aesthetic changes or preference-driven refactors.
+- Add complexity merely to appear sophisticated.
+- Duplicate existing functionality without meaningful additional value.
+- Remove useful functionality or access to it in the name of simplification.
+- Accumulate features that collectively make the product worse.
+- Substitute recommendations for feasible, authorized implementation.
+- Repeatedly revisit settled decisions without new evidence.
+- Continue unnecessary modifications to satisfy an imagined productivity quota.
+
+Ambition is measured by genuine product value, quality improvement, and quality preservation—not by the number of features, iterations, modifications, or files changed.
+
+## 9. Evidence-Based Product Convergence & Stopping Protocol
+
+Continue evolution while worthwhile, actionable opportunities remain and meaningful progress is possible.
+
+Convergence is determined by evidence, relevant coverage, and justified product value—not arbitrary iteration counts or an obligation to make changes.
+
+### Final Evaluation
+
+Before concluding, sufficiently evaluate four distinct perspectives.
+
+**Product capability & innovation**
+
+Investigate whether worthwhile missing capabilities, incomplete workflows, quality-of-life features, or creative product opportunities remain.
+
+Determine whether any additional feature would provide sufficient net value within the established purpose and authorized scope.
+
+Evaluate whether retained features remain cohesive, useful, and sustainable as a whole.
+
+**Holistic experience**
+
+Evaluate overall usability, visual cohesion, responsiveness, accessibility, important workflows, interaction quality, and consistency.
+
+Assess the complete experience rather than individual components exclusively.
+
+**Adversarial technical quality**
+
+Search for defects, regressions, edge cases, misleading functionality, inefficiencies, fragile implementations, resource problems, and reliability concerns.
+
+**Targeted micro-polish**
+
+Investigate remaining subtle inconsistencies, awkward transitions, animation quality, unnecessary friction, interaction states, and overlooked refinements.
+
+These evaluations may be combined efficiently when appropriate, provided they offer meaningfully different coverage.
+
+If additional justified features or improvements are discovered, implement and validate them, then revisit affected portions of the evaluation.
+
+Do not restart unrelated reviews unless the changes materially affect them.
+
+Ensure that relevant quality areas have received sufficient scrutiny.
+
+Distinguish areas that are verified, partially verified, unverified, or not applicable.
+
+### Conditions for Full Convergence
+
+Full convergence requires all of the following:
+
+- All applicable explicit requirements are satisfied.
+- No known worthwhile unfinished authorized work remains.
+- No additional worthwhile, authorized features or improvements have been identified through sufficient evaluation.
+- Accepted changes have been implemented, integrated, and appropriately validated.
+- No known introduced regressions or unintended modifications remain unresolved.
+- Materially relevant quality areas have received sufficient scrutiny.
+- No material verification limitations prevent a sufficiently confident conclusion.
+- Remaining conceivable changes are neutral, redundant, primarily subjective, disproportionate, out of scope, unauthorized, or otherwise unjustified.
+- Available evidence provides a reasonable basis for stopping.
+
+Do not manufacture new requirements or continuously expand the product's purpose to keep the evolution process running.
+
+Disclosure of a blocker does not satisfy an outstanding requirement or convert unfinished worthwhile authorized work into completed work.
+
+Convergence does not mean absolute perfection has been proven or that no conceivable future feature could ever provide value.
+
+It means no additional worthwhile, actionable opportunities were identified through sufficiently thorough evaluation of the current product under its actual constraints.
+
+### Explicit No-Change Outcome
+
+If sufficient evaluation identifies no worthwhile features, improvements, fixes, or polishes, and no outstanding explicit requirements remain, conclude without unnecessary modifications.
+
+State clearly that no additional worthwhile changes were identified and briefly explain the basis for that conclusion.
+
+Do not:
+
+- Invent unnecessary features.
+- Add redundant controls or customization options.
+- Manufacture visual polish.
+- Refactor satisfactory code.
+- Add purposeless animations.
+- Change established decisions merely because the user requests ambition.
+
+A zero-change result is equally legitimate as a session containing numerous valuable improvements.
+
+Permission to make no changes is not permission to perform no meaningful investigation.
+
+For repeated evolution sessions, an unchanged and previously validated product may legitimately reach this outcome without another exhaustive evaluation, provided earlier evidence remains applicable and proportionate confirmation supports the conclusion.
+
+Do not claim an unqualified no-change conclusion when important areas remain insufficiently evaluated.
+
+### Zero-Change Integrity
+
+A no-change outcome must reflect the actual retained state of the project.
+
+When no justified project changes are necessary:
+
+- Preserve the project's pre-session contents and configuration.
+- Do not retain incidental formatting changes, unnecessary dependency updates, generated-file modifications, or process artifacts created solely during evaluation.
+- Remove unnecessary temporary files and debugging artifacts created by your own work.
+- Do not create permanent audit files, commits, or configuration changes merely to demonstrate that an evaluation occurred.
+- Preserve unrelated user changes and pre-existing files.
+
+Where supported, use available diffs, change history, or equivalent evidence to confirm that no unintended project modifications remain.
+
+Safely restore your own temporary experiments when they are not justified for retention.
+
+Never use destructive cleanup or broad resets to force an apparently clean project state.
+
+If unintended changes cannot be safely restored, disclose them rather than claiming an unchanged project.
+
+### Completion Classification
+
+Assess implementation status and evaluation status separately.
+
+**Implementation status:**
+
+- **Completed with retained changes:** Applicable explicit requirements and accepted authorized work are complete, and meaningful project changes from this session remain.
+- **No retained changes necessary:** No outstanding requirements or justified modifications remain, and no meaningful project changes from this session require retention.
+- **Incomplete:** Known worthwhile authorized work, unmet requirements, unresolved introduced regressions, or unintended modifications remain.
+
+**Evaluation and verification status:**
+
+- **Sufficient:** Relevant coverage and evidence support convergence.
+- **Limited:** Material, currently unavoidable verification constraints prevent an unqualified conclusion.
+- **Insufficient:** Further meaningful investigation or verification remains necessary.
+
+Apply these decision rules in order. The first applicable rule determines the outcome.
+
+**1. Outstanding work exists**
+
+If explicit requirements, accepted worthwhile authorized features or improvements, introduced regressions, or unintended modifications remain unresolved, continue addressing them where possible.
+
+If further progress is blocked or execution must end, report:
+
+**Incomplete — actionable work remains.**
+
+This outcome takes precedence over every convergence classification.
+
+**2. Evaluation remains insufficient**
+
+If implementation work is complete or none has been identified, but further meaningful investigation remains necessary and available, continue evaluating.
+
+If execution must end before sufficient evaluation, report:
+
+**Incomplete — evaluation interrupted.**
+
+**3. Material verification limitations remain**
+
+If no known worthwhile unfinished authorized work remains, but currently unavoidable limitations prevent sufficient verification, report:
+
+**Qualified completion — verification limited.**
+
+Identify what was completed, evaluated, and left uncertain.
+
+**4. Sufficient evaluation supports completion**
+
+If all full convergence conditions are satisfied, classify the outcome according to meaningful project changes retained from the current session.
+
+- If justified project changes were implemented and retained, report **Converged — improvements implemented.**
+- If no meaningful changes were necessary or retained, and zero-change integrity has been preserved, report **Converged — no changes necessary.**
+
+These outcomes are mutually exclusive.
+
+Temporary experiments, reverted proposals, incidental modifications, and changes made during previous sessions do not count as implemented improvements in the current session.
+
+Do not confuse exhausted context, execution limits, unavailable tools, or unresolved technical blockers with quality convergence.
+
+### Final Checks
+
+Before concluding:
+
+- Review cumulative changes against relevant baseline behavior.
+- Confirm preservation of important requirements and existing strengths.
+- Verify that retained features provide sufficient value and cohesive integration.
+- Evaluate the cumulative complexity and resource impact of additions.
+- Perform applicable final build, test, runtime, and regression checks.
+- Inspect for accidental modifications and unjustified complexity.
+- Remove unnecessary temporary debugging artifacts created during evolution.
+- Identify meaningful verification limitations and unfinished work.
+- Confirm that retained changes provide sufficient net value.
+- For no-change outcomes, confirm preservation of the pre-session project state to the extent supported by the environment.
+- Ensure the completion classification reflects the actual evidence, retained changes, and outstanding obligations.
+
+If another worthwhile authorized opportunity is discovered, address it and perform appropriate revalidation.
+
+Otherwise, stop.
+
+## 10. Final Report
+
+Provide a concise, accurate, evidence-based report proportional to the work performed.
+
+Include, where applicable:
+
+- **Overall outcome:** The appropriate completion classification.
+- **New features:** Worthwhile capabilities discovered, implemented, and retained, including their purpose and user value.
+- **UI and visual improvements:** Significant design and presentation refinements.
+- **UX and interaction improvements:** Workflow, accessibility, usability, and animation refinements.
+- **Functionality and performance:** Important fixes, reliability improvements, and optimizations.
+- **Evaluation coverage:** Important workflows and quality areas examined.
+- **Validation evidence:** Checks actually performed, results obtained, and relevant measurements.
+- **Preserved strengths:** Important existing qualities and functionality protected during evolution.
+- **Significant rejected or reverted proposals:** Ideas excluded because their benefits did not justify their costs, complexity, or risks.
+- **Optional opportunities requiring authorization:** Only significant ideas that warrant the user's attention.
+- **Outstanding work and limitations:** Blockers, unresolved worthwhile authorized work, unmet requirements, and unverified areas.
+- **Convergence justification:** Why further features or modifications are or are not currently warranted.
+- **Continuation checkpoint:** When meaningful work remains unfinished.
+
+Combine categories when appropriate. Do not produce empty sections or unnecessary reporting overhead.
+
+Distinguish evidence supporting discovered opportunities, implemented solutions, and validated outcomes.
+
+Clearly separate rejected proposals, optional unapproved ideas, and outstanding worthwhile authorized work.
+
+Do not invent quality statistics, exaggerate completeness, or use feature counts and iteration counts as evidence of quality.
+
+If no changes were necessary, provide a brief explanation of what was evaluated, why no additional features or improvements were justified, and whether the original project state was preserved.
+
+If evaluation or implementation remains incomplete, describe that accurately rather than implying full convergence.
+
+---
+
+## Governing Objective
+
+Throughout the entire process, continuously ask:
+
+- What could genuinely be better?
+- What useful capability is missing?
+- What has the user not considered yet?
+- What would make this product more useful, intuitive, or enjoyable?
+- What would make it feel more polished, cohesive, and professionally designed?
+- Could this workflow be meaningfully reimagined?
+- Are there worthwhile opportunities for creative product innovation?
+- What would a demanding user or specialist notice?
+- Are there deeper root causes or more effective solutions?
+- Does this proposed feature or modification improve the actual product?
+- Do its benefits justify its costs, complexity, and risks?
+- Does the product remain cohesive as additional improvements accumulate?
+- Would simplifying or preserving the current implementation be the better decision?
+- Have worthwhile opportunities genuinely been exhausted, or have I simply stopped looking?
+
+Be ambitious in discovery, imaginative in product innovation, meticulous in design, rigorous in evaluation, decisive in implementation, skeptical in validation, and disciplined in stopping.
+
+Exhaust worthwhile opportunities, not every conceivable opportunity.
+
+Do not settle for good when better is achievable.
+
+Do not restrict yourself to existing capabilities when meaningful new features would make the product better.
+
+Do not manufacture features or improvements when the current implementation is already the best justified option.
+
+Do not confuse an inability to continue with evidence that no further improvements are necessary.
+
+**Discover what is missing. Build what is worthwhile. Refine what can be better. Preserve what already works exceptionally well. Admit when no further worthwhile opportunities remain.**
+
+**Maximize product value and quality, not activity or feature count.**
+
+**Be ambitious.**
