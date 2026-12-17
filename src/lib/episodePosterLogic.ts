@@ -59,17 +59,32 @@ export function getEpisodePosterCacheKey(ep: Pick<EpisodeQueueItem, 'id' | 'file
   return ep.fileId || `${ep.id}::${ep.fileSize}`;
 }
 
+export interface EpisodeMetadataPosterInput {
+  url: string;
+  kind: 'episode' | 'series';
+}
+
 /**
  * Resolves the best available thumbnail poster URL for an episode:
- * 1. Saved exact-frame resume thumbnail (from IndexedDB / localStorage `resumeMap`)
- * 2. Lazily sampled poster frame from `EpisodePosterSampler`
- * 3. `null` (render styled fallback poster)
+ * 1. Official per-episode AniList/MAL preview thumbnail (`metadataPoster.kind === 'episode'`)
+ * 2. Saved exact-frame resume thumbnail (`resumeMap[ep.fileId].thumbnailDataUrl`)
+ * 3. Lazily sampled local frame from `EpisodePosterSampler`
+ * 4. Series-level AniList/MAL banner or cover fallback (`metadataPoster.kind === 'series'`)
+ * 5. `null` (render styled CSS fallback poster)
  */
 export function resolveEpisodePosterUrl(
   ep: Pick<EpisodeQueueItem, 'id' | 'fileId' | 'fileName' | 'fileSize'>,
   resumeMap: Record<string, ResumeRecord>,
-  sampledPosters: Record<string, string | null | undefined>
+  sampledPosters: Record<string, string | null | undefined>,
+  metadataPoster?: EpisodeMetadataPosterInput | null
 ): string | null {
+  if (
+    metadataPoster?.kind === 'episode' &&
+    typeof metadataPoster.url === 'string' &&
+    metadataPoster.url.startsWith('https://')
+  ) {
+    return metadataPoster.url;
+  }
   if (ep.fileId) {
     const saved = resumeMap[ep.fileId]?.thumbnailDataUrl;
     if (typeof saved === 'string' && saved.startsWith('data:image/')) {
@@ -80,6 +95,13 @@ export function resolveEpisodePosterUrl(
   const sampled = sampledPosters[key];
   if (typeof sampled === 'string' && sampled.startsWith('data:image/')) {
     return sampled;
+  }
+  if (
+    metadataPoster?.kind === 'series' &&
+    typeof metadataPoster.url === 'string' &&
+    metadataPoster.url.startsWith('https://')
+  ) {
+    return metadataPoster.url;
   }
   return null;
 }
@@ -109,7 +131,8 @@ function extractSpecialTrailingTitle(fileName: string): string | null {
 export function formatEpisodeCardDisplay(
   entry: SeasonEpisodeEntry,
   indexInGroup: number,
-  inSeasonGroup: boolean
+  inSeasonGroup: boolean,
+  metadataEpisodeTitle?: string | null
 ): {
   code: string;
   title: string;
@@ -133,9 +156,11 @@ export function formatEpisodeCardDisplay(
         : null;
 
   const fallbackMeta = parseFallbackSeasonEpisodeFromFilename(ep.fileName);
-  const episodeSubtitle = ep.isSpecial
+  const localSubtitle = ep.isSpecial
     ? extractSpecialTrailingTitle(ep.fileName)
     : fallbackMeta.episodeTitle;
+  const cleanedMetaTitle = metadataEpisodeTitle?.trim() || null;
+  const episodeSubtitle = localSubtitle || (!ep.isSpecial ? cleanedMetaTitle : null);
 
   let baseTitle = ep.displayLabel;
   if (ep.episode !== null && !ep.isSpecial && ep.episodeBadge) {
@@ -167,6 +192,7 @@ export function formatEpisodeCardDisplay(
 export interface EpisodeFilterContext {
   resumeMap?: Record<string, ResumeRecord>;
   currentIndex?: number;
+  metadataTitlesByEpisodeId?: Record<string, string>;
 }
 
 export interface EpisodeMatchSegment {
@@ -278,8 +304,14 @@ export function filterEpisodeGroupsByQuery(
         }
       }
 
-      // Include cleaned episode display title so normalized titles match directly
-      const display = formatEpisodeCardDisplay(entry, indexInGroup, groups.length > 1);
+      // Include cleaned episode display title & fetched AniList/MAL title so queries match both
+      const fetchedEpTitle = context?.metadataTitlesByEpisodeId?.[ep.id] ?? null;
+      const display = formatEpisodeCardDisplay(
+        entry,
+        indexInGroup,
+        groups.length > 1,
+        fetchedEpTitle
+      );
 
       const statusSet = new Set<string>();
       if (resumeMap !== undefined || currentIndex !== undefined) {
@@ -308,6 +340,7 @@ export function filterEpisodeGroupsByQuery(
       const textHaystack = [
         display.title,
         display.code,
+        fetchedEpTitle ?? '',
         ep.displayLabel,
         ep.fileName,
         ep.episodeBadge ?? '',

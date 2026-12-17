@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -16,9 +17,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  sharedAnimeEpisodePosterFetcher,
+  type AnimeEpisodePosterFetcher,
+} from '../../engine/animeEpisodePosterFetcher';
+import {
   sharedEpisodePosterSampler,
   type EpisodePosterSampler,
 } from '../../engine/episodePosterSampler';
+import {
+  resolveGroupMetadataQuerySpec,
+  resolveMetadataPosterForEpisode,
+  type ResolvedEpisodeMetadataPoster,
+  type SeriesEpisodeMetadataResult,
+} from '../../lib/animeEpisodePosterLogic';
 import {
   filterEpisodeGroupsByQuery,
   formatEpisodeBadgeMeta,
@@ -37,9 +48,15 @@ import { formatFileSize } from '../../lib/format';
 import {
   DRAWER_CONTENT_SPRING,
   LAYOUT_SETTLE_EASE,
+  getEpisodeItemMotionSpec,
   resolveTablistNavigationIndex,
 } from '../../lib/layoutTransitionLogic';
-import type { EpisodeQueueItem, EpisodesViewMode, ResumeRecord } from '../../types/player';
+import type {
+  EpisodeQueueItem,
+  EpisodesViewMode,
+  FileTrackingRecord,
+  ResumeRecord,
+} from '../../types/player';
 
 interface EpisodesMenuProps {
   folderLabel: string;
@@ -47,10 +64,13 @@ interface EpisodesMenuProps {
   episodes: EpisodeQueueItem[];
   currentIndex: number;
   resumeMap: Record<string, ResumeRecord>;
+  trackingByFile?: Record<string, FileTrackingRecord>;
   viewMode?: EpisodesViewMode;
   onViewModeChange?: (mode: EpisodesViewMode) => void;
   posterSampler?: EpisodePosterSampler;
+  posterFetcher?: AnimeEpisodePosterFetcher;
   onSelectEpisode: (index: number) => void;
+  onToggleEpisodeWatched?: (episode: EpisodeQueueItem) => void;
   onOpenAnotherFolder: () => void;
   onAddMoreFiles?: () => void;
   onRemoveEpisode?: (index: number) => void;
@@ -69,10 +89,13 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
   episodes,
   currentIndex,
   resumeMap,
+  trackingByFile,
   viewMode,
   onViewModeChange,
   posterSampler = sharedEpisodePosterSampler,
+  posterFetcher = sharedAnimeEpisodePosterFetcher,
   onSelectEpisode,
+  onToggleEpisodeWatched,
   onOpenAnotherFolder,
   onAddMoreFiles,
   onRemoveEpisode,
@@ -105,11 +128,18 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
 
   const [selectedSeasonFilter, setSelectedSeasonFilter] = useState<string>('all');
   const [collapsedSeasons, setCollapsedSeasons] = useState<Record<string, boolean>>({});
+  const [userToggledSeasons, setUserToggledSeasons] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sampledPosters, setSampledPosters] = useState<Record<string, string>>(() =>
     posterSampler.getReadySnapshot()
   );
   const [loadingKeys, setLoadingKeys] = useState<Record<string, boolean>>({});
+  const [useMetadataPosters, setUseMetadataPosters] = useState<boolean>(true);
+  const [metadataByGroupKey, setMetadataByGroupKey] = useState<
+    Record<string, SeriesEpisodeMetadataResult | null>
+  >({});
+  const [metadataFetching, setMetadataFetching] = useState<boolean>(false);
+  const [failedRemoteUrls, setFailedRemoteUrls] = useState<Record<string, true>>({});
 
   // Reset filter when episode list changes significantly and always ensure the active season stays expanded
   useEffect(() => {
@@ -139,6 +169,125 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
     ? folderLabel.replace(/\s*·\s*Temporary Playlist$/i, '').trim() || 'Queued Videos'
     : folderLabel || 'Episode Queue';
 
+  const groupQuerySpecs = useMemo(() => {
+    return grouped.groups
+      .map((group) => resolveGroupMetadataQuerySpec(group, cleanLabel, trackingByFile))
+      .filter((spec): spec is NonNullable<typeof spec> => spec !== null);
+  }, [grouped.groups, cleanLabel, trackingByFile]);
+
+  const groupSpecsSignature = useMemo(
+    () => groupQuerySpecs.map((s) => `${s.groupKey}:${s.cacheKey}`).join('|'),
+    [groupQuerySpecs]
+  );
+
+  // Fetch AniList/MAL episode preview posters & metadata cleanly per season group
+  useEffect(() => {
+    if (!useMetadataPosters || groupQuerySpecs.length === 0) {
+      setMetadataFetching(false);
+      return;
+    }
+
+    let cancelled = false;
+    const readyByCacheKey = posterFetcher.getReadySnapshot(groupQuerySpecs);
+    const initialByGroup: Record<string, SeriesEpisodeMetadataResult | null> = {};
+    const pendingSpecs: typeof groupQuerySpecs = [];
+
+    for (const spec of groupQuerySpecs) {
+      const ready = readyByCacheKey[spec.cacheKey];
+      if (ready) {
+        initialByGroup[spec.groupKey] = ready;
+      } else {
+        const cached = posterFetcher.getCached(spec.cacheKey);
+        if (cached === undefined) {
+          pendingSpecs.push(spec);
+        } else {
+          initialByGroup[spec.groupKey] = cached;
+        }
+      }
+    }
+
+    if (Object.keys(initialByGroup).length > 0) {
+      setMetadataByGroupKey((prev) => ({ ...prev, ...initialByGroup }));
+    }
+
+    if (pendingSpecs.length === 0) {
+      setMetadataFetching(false);
+      return;
+    }
+
+    setMetadataFetching(true);
+
+    Promise.all(
+      pendingSpecs.map(async (spec) => {
+        const result = await posterFetcher.fetchSeriesMetadata(spec);
+        if (cancelled) return;
+        setMetadataByGroupKey((prev) => ({
+          ...prev,
+          [spec.groupKey]: result,
+        }));
+      })
+    )
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setMetadataFetching(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [useMetadataPosters, groupSpecsSignature, posterFetcher, groupQuerySpecs]);
+
+  const failedUrlSet = useMemo(() => new Set(Object.keys(failedRemoteUrls)), [failedRemoteUrls]);
+
+  const { metadataPosterByEpisodeId, metadataTitlesByEpisodeId, matchedSeriesLabel } = useMemo(() => {
+    const posterMap: Record<string, ResolvedEpisodeMetadataPoster> = {};
+    const titleMap: Record<string, string> = {};
+    let seriesName: string | null = null;
+
+    if (!useMetadataPosters) {
+      return {
+        metadataPosterByEpisodeId: posterMap,
+        metadataTitlesByEpisodeId: titleMap,
+        matchedSeriesLabel: null as string | null,
+      };
+    }
+
+    for (const group of grouped.groups) {
+      const seriesMeta = metadataByGroupKey[group.key];
+      if (!seriesMeta) continue;
+      if (!seriesName && seriesMeta.seriesTitle) {
+        seriesName = seriesMeta.seriesTitle;
+      }
+      for (const { item: ep } of group.items) {
+        const resolved = resolveMetadataPosterForEpisode(ep, seriesMeta, failedUrlSet);
+        if (resolved) {
+          posterMap[ep.id] = resolved;
+          if (resolved.title) {
+            titleMap[ep.id] = resolved.title;
+          }
+        } else if (!ep.isSpecial && ep.episode !== null && ep.episode >= 1) {
+          const epMeta = seriesMeta.episodesByNumber[ep.episode];
+          if (epMeta?.title) {
+            titleMap[ep.id] = epMeta.title;
+          }
+        }
+      }
+    }
+
+    return {
+      metadataPosterByEpisodeId: posterMap,
+      metadataTitlesByEpisodeId: titleMap,
+      matchedSeriesLabel: seriesName,
+    };
+  }, [useMetadataPosters, grouped.groups, metadataByGroupKey, failedUrlSet]);
+
+  const handleRemotePosterError = (url: string) => {
+    if (!url.startsWith('https://')) return;
+    setFailedRemoteUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
   const seasonFilteredGroups = useMemo(() => {
     if (!grouped.hasSeasonGroups || selectedSeasonFilter === 'all') {
       return grouped.groups;
@@ -153,8 +302,9 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
       filterEpisodeGroupsByQuery(seasonFilteredGroups, searchQuery, {
         resumeMap,
         currentIndex,
+        metadataTitlesByEpisodeId,
       }),
-    [seasonFilteredGroups, searchQuery, resumeMap, currentIndex]
+    [seasonFilteredGroups, searchQuery, resumeMap, currentIndex, metadataTitlesByEpisodeId]
   );
 
   const visibleMatchCount = useMemo(
@@ -171,8 +321,18 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
     return filterEpisodeGroupsByQuery(grouped.groups, searchQuery, {
       resumeMap,
       currentIndex,
+      metadataTitlesByEpisodeId,
     }).reduce((sum, g) => sum + g.items.length, 0);
-  }, [trimmedQuery, selectedSeasonFilter, grouped, searchQuery, resumeMap, currentIndex, visibleMatchCount]);
+  }, [
+    trimmedQuery,
+    selectedSeasonFilter,
+    grouped,
+    searchQuery,
+    resumeMap,
+    currentIndex,
+    visibleMatchCount,
+    metadataTitlesByEpisodeId,
+  ]);
 
   const selectedSeasonLabel = useMemo(() => {
     if (selectedSeasonFilter === 'all') return null;
@@ -237,7 +397,12 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
       if (grouped.hasSeasonGroups && collapsedSeasons[group.key]) continue;
       for (const entry of group.items) {
         const ep = entry.item;
-        const alreadyResolved = resolveEpisodePosterUrl(ep, resumeMap, sampledPosters);
+        const alreadyResolved = resolveEpisodePosterUrl(
+          ep,
+          resumeMap,
+          sampledPosters,
+          metadataPosterByEpisodeId[ep.id] ?? null
+        );
         if (alreadyResolved) continue;
         const key = getEpisodePosterCacheKey(ep);
         const cached = posterSampler.getCached(key);
@@ -302,9 +467,11 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
     visibleGroups,
     grouped.hasSeasonGroups,
     collapsedSeasons,
+    metadataPosterByEpisodeId,
   ]);
 
   const toggleSeasonCollapse = (key: string) => {
+    setUserToggledSeasons((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
     setCollapsedSeasons((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -314,28 +481,55 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
   const renderEpisodeRow = (
     entry: SeasonEpisodeEntry,
     indexInGroup: number,
-    inSeasonGroup: boolean
+    inSeasonGroup: boolean,
+    staggerIndex: number
   ) => {
     const { item: ep, queueIndex: idx } = entry;
     const isCurrent = idx === currentIndex;
     const resumeRec = ep.fileId ? resumeMap[ep.fileId] : undefined;
+    const isWatched = Boolean(resumeRec?.completed);
 
-    const { title: rowTitle } = formatEpisodeCardDisplay(entry, indexInGroup, inSeasonGroup);
+    const metaPoster = metadataPosterByEpisodeId[ep.id] ?? null;
+    const { title: rowTitle } = formatEpisodeCardDisplay(
+      entry,
+      indexInGroup,
+      inSeasonGroup,
+      metadataTitlesByEpisodeId[ep.id] ?? null
+    );
     const badge = formatEpisodeBadgeMeta(entry, indexInGroup, inSeasonGroup, resumeRec, isCurrent);
     const posterKey = getEpisodePosterCacheKey(ep);
-    const posterUrl = resolveEpisodePosterUrl(ep, resumeMap, sampledPosters);
-    const isPosterLoading = Boolean(!posterUrl && loadingKeys[posterKey]);
+    const posterUrl = resolveEpisodePosterUrl(ep, resumeMap, sampledPosters, metaPoster);
+    const posterSourceTag =
+      metaPoster && posterUrl === metaPoster.url ? metaPoster.source : posterUrl ? 'local' : 'none';
+    const isPosterLoading = Boolean(!posterUrl && (loadingKeys[posterKey] || metadataFetching));
     const hasRemoveBtn = Boolean(isTemporaryPlaylist && onRemoveEpisode && episodes.length > 1);
+    const hasWatchedBtn = Boolean(onToggleEpisodeWatched && ep.fileId);
+    const itemMotion = getEpisodeItemMotionSpec('list', staggerIndex, prefersReducedMotion);
+
+    const rightPadClass =
+      hasWatchedBtn && hasRemoveBtn
+        ? 'pr-[68px]'
+        : hasWatchedBtn || hasRemoveBtn
+          ? 'pr-10'
+          : '';
 
     return (
-      <div
+      <motion.div
         key={ep.id}
         data-testid={`episode-row-${idx}`}
         data-season={ep.season !== null ? String(ep.season) : 'none'}
-        className={`group relative rounded-xl transition-colors border ${
+        data-poster-source={posterSourceTag}
+        data-item-motion={prefersReducedMotion ? 'reduced' : 'spring'}
+        data-stagger-delay={String(itemMotion.delaySec)}
+        initial={itemMotion.initial}
+        animate={itemMotion.animate}
+        whileHover={itemMotion.whileHover}
+        whileTap={itemMotion.whileTap}
+        transition={itemMotion.transition}
+        className={`group relative rounded-xl transition-[background-color,border-color,box-shadow] duration-200 ease-out border will-change-transform ${
           isCurrent
-            ? 'bg-[#38BDF8]/14 border-[#38BDF8]/45 text-[#F8FAFC]'
-            : 'bg-[#030712]/45 border-[rgba(186,230,253,0.10)] hover:bg-[#1E293B]/75 hover:border-[rgba(186,230,253,0.22)] text-[#CBD5E1]'
+            ? 'bg-[#38BDF8]/14 border-[#38BDF8]/45 text-[#F8FAFC] shadow-[0_6px_18px_rgba(3,7,18,0.42)] hover:border-[#38BDF8]/65 hover:shadow-[0_8px_22px_rgba(3,7,18,0.52),0_0_0_1px_rgba(56,189,248,0.22)]'
+            : 'bg-[#030712]/45 border-[rgba(186,230,253,0.10)] hover:bg-[#1E293B]/78 hover:border-[rgba(186,230,253,0.26)] hover:shadow-[0_8px_22px_rgba(3,7,18,0.48)] text-[#CBD5E1]'
         }`}
       >
         <button
@@ -345,16 +539,16 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
           aria-label={`Play ${badge.codeBadge} ${rowTitle}${
             badge.statusLabel ? ` (${badge.statusLabel})` : ''
           }`}
-          className={`w-full min-h-[72px] p-2 text-left focus-visible:outline-none ${
-            hasRemoveBtn ? 'pr-9' : ''
-          }`}
+          className={`w-full min-h-[72px] p-2 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/80 ${rightPadClass}`}
         >
           <div className="flex items-center gap-3">
             {/* 16:9 Visual Poster Thumbnail with Episode Badge Indicator */}
             <div
               data-testid={`episode-list-poster-${idx}`}
-              className={`relative w-[104px] sm:w-[116px] aspect-video rounded-lg overflow-hidden bg-[#030712] shrink-0 border ${
-                isCurrent ? 'border-[#38BDF8]/55' : 'border-[rgba(186,230,253,0.14)]'
+              className={`relative w-[104px] sm:w-[116px] aspect-video rounded-lg overflow-hidden bg-[#030712] shrink-0 border transition-colors duration-200 ${
+                isCurrent
+                  ? 'border-[#38BDF8]/55'
+                  : 'border-[rgba(186,230,253,0.14)] group-hover:border-[#38BDF8]/40'
               }`}
             >
               {posterUrl ? (
@@ -362,8 +556,12 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
                   src={posterUrl}
                   alt={`Poster thumbnail for ${rowTitle}`}
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => handleRemotePosterError(posterUrl)}
                   data-testid={`episode-list-poster-img-${idx}`}
-                  className="w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.05]"
+                  data-poster-source={posterSourceTag}
+                  className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.06]"
                 />
               ) : (
                 <div
@@ -399,14 +597,14 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
               {/* Centered subtle Play affordance on active/hover */}
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-all duration-150 ${
+                className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out ${
                   isCurrent
-                    ? 'opacity-95'
-                    : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100'
+                    ? 'opacity-95 scale-100'
+                    : 'opacity-0 scale-85 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100'
                 }`}
               >
                 <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center shadow ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center shadow transition-transform duration-200 group-hover:scale-105 ${
                     isCurrent
                       ? 'bg-[#38BDF8]/92 text-[#030712]'
                       : 'bg-[#030712]/82 border border-[#BAE6FD]/35 text-[#BAE6FD]'
@@ -498,49 +696,95 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
           </div>
         </button>
 
-        {hasRemoveBtn && (
-          <button
-            type="button"
-            data-testid={`remove-episode-btn-${idx}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemoveEpisode!(idx);
-            }}
-            aria-label={`Remove ${ep.displayLabel} from temporary playlist`}
-            className="absolute top-2 right-2 w-7 h-7 rounded-md hover:bg-rose-500/20 text-[#64748B] hover:text-rose-200 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+        {(hasWatchedBtn || hasRemoveBtn) && (
+          <div className="absolute top-2 right-2 flex items-center gap-1">
+            {hasWatchedBtn && (
+              <button
+                type="button"
+                data-testid={`toggle-watched-btn-${idx}`}
+                aria-pressed={isWatched}
+                aria-label={
+                  isWatched ? `Mark ${rowTitle} as unwatched` : `Mark ${rowTitle} as watched`
+                }
+                title={isWatched ? 'Mark as unwatched' : 'Mark as watched'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleEpisodeWatched!(ep);
+                }}
+                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/80 ${
+                  isWatched
+                    ? 'bg-[#38BDF8]/18 text-[#38BDF8] hover:bg-[#38BDF8]/28 opacity-100'
+                    : 'hover:bg-[#38BDF8]/16 text-[#64748B] hover:text-[#BAE6FD] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {hasRemoveBtn && (
+              <button
+                type="button"
+                data-testid={`remove-episode-btn-${idx}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemoveEpisode!(idx);
+                }}
+                aria-label={`Remove ${ep.displayLabel} from temporary playlist`}
+                className="w-7 h-7 rounded-md hover:bg-rose-500/20 text-[#64748B] hover:text-rose-200 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/80 transition-all"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         )}
-      </div>
+      </motion.div>
     );
   };
 
   const renderEpisodePosterCard = (
     entry: SeasonEpisodeEntry,
     indexInGroup: number,
-    inSeasonGroup: boolean
+    inSeasonGroup: boolean,
+    staggerIndex: number
   ) => {
     const { item: ep, queueIndex: idx } = entry;
     const isCurrent = idx === currentIndex;
     const resumeRec = ep.fileId ? resumeMap[ep.fileId] : undefined;
+    const isWatched = Boolean(resumeRec?.completed);
 
-    const { title } = formatEpisodeCardDisplay(entry, indexInGroup, inSeasonGroup);
+    const metaPoster = metadataPosterByEpisodeId[ep.id] ?? null;
+    const { title } = formatEpisodeCardDisplay(
+      entry,
+      indexInGroup,
+      inSeasonGroup,
+      metadataTitlesByEpisodeId[ep.id] ?? null
+    );
     const badge = formatEpisodeBadgeMeta(entry, indexInGroup, inSeasonGroup, resumeRec, isCurrent);
     const posterKey = getEpisodePosterCacheKey(ep);
-    const posterUrl = resolveEpisodePosterUrl(ep, resumeMap, sampledPosters);
-    const isPosterLoading = Boolean(!posterUrl && loadingKeys[posterKey]);
+    const posterUrl = resolveEpisodePosterUrl(ep, resumeMap, sampledPosters, metaPoster);
+    const posterSourceTag =
+      metaPoster && posterUrl === metaPoster.url ? metaPoster.source : posterUrl ? 'local' : 'none';
+    const isPosterLoading = Boolean(!posterUrl && (loadingKeys[posterKey] || metadataFetching));
     const hasRemoveBtn = Boolean(isTemporaryPlaylist && onRemoveEpisode && episodes.length > 1);
+    const hasWatchedBtn = Boolean(onToggleEpisodeWatched && ep.fileId);
+    const itemMotion = getEpisodeItemMotionSpec('grid', staggerIndex, prefersReducedMotion);
 
     return (
-      <div
+      <motion.div
         key={ep.id}
         data-testid={`episode-card-${idx}`}
         data-season={ep.season !== null ? String(ep.season) : 'none'}
-        className={`group/card relative rounded-xl overflow-hidden border transition-all duration-150 flex flex-col ${
+        data-poster-source={posterSourceTag}
+        data-item-motion={prefersReducedMotion ? 'reduced' : 'spring'}
+        data-stagger-delay={String(itemMotion.delaySec)}
+        initial={itemMotion.initial}
+        animate={itemMotion.animate}
+        whileHover={itemMotion.whileHover}
+        whileTap={itemMotion.whileTap}
+        transition={itemMotion.transition}
+        className={`group/card relative rounded-xl overflow-hidden border transition-[background-color,border-color,box-shadow] duration-200 ease-out flex flex-col will-change-transform ${
           isCurrent
-            ? 'border-[#38BDF8] bg-[#38BDF8]/12 ring-1 ring-[#38BDF8]/35'
-            : 'border-[rgba(186,230,253,0.10)] bg-[#030712]/55 hover:border-[rgba(186,230,253,0.28)] hover:bg-[#1E293B]/65'
+            ? 'border-[#38BDF8] bg-[#38BDF8]/12 ring-1 ring-[#38BDF8]/35 shadow-[0_8px_24px_rgba(3,7,18,0.52)] hover:shadow-[0_12px_30px_rgba(3,7,18,0.62),0_0_0_1px_rgba(56,189,248,0.35)]'
+            : 'border-[rgba(186,230,253,0.10)] bg-[#030712]/55 hover:border-[rgba(186,230,253,0.32)] hover:bg-[#1E293B]/70 hover:shadow-[0_12px_28px_rgba(3,7,18,0.58),0_0_0_1px_rgba(56,189,248,0.16)]'
         }`}
       >
         <button
@@ -550,7 +794,7 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
           aria-label={`Play ${badge.codeBadge} ${title}${
             badge.statusLabel ? ` (${badge.statusLabel})` : ''
           }`}
-          className="w-full h-full flex flex-col text-left focus-visible:outline-none"
+          className="w-full h-full flex flex-col text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/80"
         >
           {/* 16:9 Scene Poster Frame */}
           <div className="relative w-full aspect-video bg-[#030712] overflow-hidden shrink-0">
@@ -559,8 +803,12 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
                 src={posterUrl}
                 alt={`Poster frame for ${title}`}
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                onError={() => handleRemotePosterError(posterUrl)}
                 data-testid={`episode-poster-img-${idx}`}
-                className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover/card:scale-[1.04]"
+                data-poster-source={posterSourceTag}
+                className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover/card:scale-[1.05]"
               />
             ) : (
               <div
@@ -606,14 +854,14 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
             {/* Unobtrusive centered Play affordance on hover/focus (or subtle active indicator) */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-all duration-200 ${
+              className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out ${
                 isCurrent
-                  ? 'opacity-95'
-                  : 'opacity-0 scale-90 group-hover/card:opacity-100 group-hover/card:scale-100 group-focus-within/card:opacity-100 group-focus-within/card:scale-100'
+                  ? 'opacity-95 scale-100'
+                  : 'opacity-0 scale-85 group-hover/card:opacity-100 group-hover/card:scale-100 group-focus-within/card:opacity-100 group-focus-within/card:scale-100'
               }`}
             >
               <span
-                className={`w-9 h-9 rounded-full flex items-center justify-center shadow-[0_6px_20px_rgba(3,7,18,0.72)] ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center shadow-[0_6px_20px_rgba(3,7,18,0.72)] transition-transform duration-200 group-hover/card:scale-105 ${
                   isCurrent
                     ? 'bg-[#38BDF8]/92 text-[#030712]'
                     : 'bg-[#030712]/82 border border-[#BAE6FD]/35 text-[#BAE6FD]'
@@ -688,40 +936,72 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
           </div>
         </button>
 
-        {hasRemoveBtn && (
-          <button
-            type="button"
-            data-testid={`remove-episode-btn-${idx}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemoveEpisode!(idx);
-            }}
-            aria-label={`Remove ${ep.displayLabel} from temporary playlist`}
-            className="absolute top-1.5 right-1.5 min-w-[32px] min-h-[32px] sm:min-w-[26px] sm:min-h-[26px] rounded-lg bg-[#030712]/76 backdrop-blur-xs hover:bg-rose-500/85 text-[#CBD5E1] hover:text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover/card:opacity-100 focus-visible:opacity-100 transition-all shadow"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+        {(hasWatchedBtn || hasRemoveBtn) && (
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+            {hasWatchedBtn && (
+              <button
+                type="button"
+                data-testid={`toggle-watched-btn-${idx}`}
+                aria-pressed={isWatched}
+                aria-label={
+                  isWatched ? `Mark ${title} as unwatched` : `Mark ${title} as watched`
+                }
+                title={isWatched ? 'Mark as unwatched' : 'Mark as watched'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleEpisodeWatched!(ep);
+                }}
+                className={`min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] rounded-lg backdrop-blur-xs flex items-center justify-center transition-all shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/80 ${
+                  isWatched
+                    ? 'bg-[#38BDF8]/90 text-[#030712] hover:bg-[#7DD3FC] opacity-100'
+                    : 'bg-[#030712]/76 hover:bg-[#38BDF8]/85 text-[#CBD5E1] hover:text-[#030712] opacity-85 sm:opacity-0 sm:group-hover/card:opacity-100 focus-visible:opacity-100'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {hasRemoveBtn && (
+              <button
+                type="button"
+                data-testid={`remove-episode-btn-${idx}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemoveEpisode!(idx);
+                }}
+                aria-label={`Remove ${ep.displayLabel} from temporary playlist`}
+                className="min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] rounded-lg bg-[#030712]/76 backdrop-blur-xs hover:bg-rose-500/85 text-[#CBD5E1] hover:text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover/card:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/80 transition-all shadow"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         )}
-      </div>
+      </motion.div>
     );
   };
 
-  const renderEpisodeCollection = (items: SeasonEpisodeEntry[], inSeasonGroup: boolean) => {
+  const renderEpisodeCollection = (
+    items: SeasonEpisodeEntry[],
+    inSeasonGroup: boolean,
+    staggerOffset = 0
+  ) => {
     if (effectiveViewMode === 'grid') {
       return (
         <div
           data-testid="episodes-grid"
-          className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${inSeasonGroup ? 'pt-0.5' : ''}`}
+          className={`grid grid-cols-2 gap-2.5 sm:gap-3 px-1.5 py-1.5 ${inSeasonGroup ? 'pt-2' : ''}`}
         >
           {items.map((entry, idxInGroup) =>
-            renderEpisodePosterCard(entry, idxInGroup, inSeasonGroup)
+            renderEpisodePosterCard(entry, idxInGroup, inSeasonGroup, staggerOffset + idxInGroup)
           )}
         </div>
       );
     }
     return (
-      <div className={`space-y-1.5 ${inSeasonGroup ? 'pl-1' : ''}`}>
-        {items.map((entry, idxInGroup) => renderEpisodeRow(entry, idxInGroup, inSeasonGroup))}
+      <div className={`space-y-1.5 px-1 py-1.5 ${inSeasonGroup ? 'pl-1.5 pt-2' : ''}`}>
+        {items.map((entry, idxInGroup) =>
+          renderEpisodeRow(entry, idxInGroup, inSeasonGroup, staggerOffset + idxInGroup)
+        )}
       </div>
     );
   };
@@ -756,7 +1036,7 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
         {episodes.length > 0 && (
           <div
             data-testid="episodes-search-bar"
-            className="sticky -top-3.5 z-10 -mx-4 -mt-3.5 px-4 pt-3 pb-2.5 bg-[#0B1324]/95 backdrop-blur-md border-b border-[rgba(186,230,253,0.08)]"
+            className="sticky -top-3.5 z-30 -mx-4 -mt-3.5 px-4 pt-3 pb-2.5 bg-[#0B1324]/95 backdrop-blur-md border-b border-[rgba(186,230,253,0.08)]"
           >
             <div className="relative">
               <Search
@@ -833,48 +1113,84 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
             >
               {formatSeasonQueueSummary(grouped, episodes.length)}
             </div>
+            {(matchedSeriesLabel || metadataFetching || !useMetadataPosters) &&
+              groupQuerySpecs.length > 0 && (
+                <div
+                  data-testid="episodes-metadata-status"
+                  className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#94A3B8] min-w-0"
+                >
+                  <span className="truncate">
+                    {!useMetadataPosters
+                      ? 'Local frame posters'
+                      : metadataFetching && !matchedSeriesLabel
+                        ? 'Fetching AniList/MAL posters…'
+                        : `${matchedSeriesLabel || 'AniList/MAL'} posters`}
+                  </span>
+                  <span aria-hidden="true" className="text-[#475569]">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="episodes-metadata-toggle"
+                    onClick={() => setUseMetadataPosters((prev) => !prev)}
+                    className="text-[#7DD3FC] hover:text-[#BAE6FD] hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38BDF8]/80 rounded"
+                  >
+                    {useMetadataPosters ? 'Use local' : 'Enable'}
+                  </button>
+                </div>
+              )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* List / Poster Grid Segmented Control */}
+            {/* List / Poster Grid Segmented Control with spring-sliding active indicator */}
             <div
               role="group"
               aria-label="Episode view mode"
               data-testid="episodes-view-toggle"
-              className="inline-flex items-center p-0.5 rounded-lg bg-[#030712]/70 border border-[rgba(186,230,253,0.12)]"
+              className="relative isolate inline-flex items-center p-0.5 rounded-lg bg-[#030712]/70 border border-[rgba(186,230,253,0.12)]"
             >
-              <button
-                type="button"
-                data-testid="episodes-view-list"
-                aria-label="List view"
-                aria-pressed={effectiveViewMode === 'list'}
-                title="List view"
-                onClick={() => handleSetViewMode('list')}
-                className={`min-h-[32px] min-w-[32px] px-2 rounded-md inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                  effectiveViewMode === 'list'
-                    ? 'bg-[#38BDF8] text-[#030712] font-semibold'
-                    : 'text-[#94A3B8] hover:text-[#E2E8F0]'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">List</span>
-              </button>
-              <button
-                type="button"
-                data-testid="episodes-view-grid"
-                aria-label="Grid view"
-                aria-pressed={effectiveViewMode === 'grid'}
-                title="Thumbnail poster grid"
-                onClick={() => handleSetViewMode('grid')}
-                className={`min-h-[32px] min-w-[32px] px-2 rounded-md inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                  effectiveViewMode === 'grid'
-                    ? 'bg-[#38BDF8] text-[#030712] font-semibold'
-                    : 'text-[#94A3B8] hover:text-[#E2E8F0]'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Grid</span>
-              </button>
+              {(
+                [
+                  { id: 'list' as const, label: 'List', title: 'List view', Icon: List },
+                  {
+                    id: 'grid' as const,
+                    label: 'Grid',
+                    title: 'Thumbnail poster grid',
+                    Icon: LayoutGrid,
+                  },
+                ] as const
+              ).map(({ id, label, title, Icon }) => {
+                const isActive = effectiveViewMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`episodes-view-${id}`}
+                    aria-label={`${label} view`}
+                    aria-pressed={isActive}
+                    title={title}
+                    onClick={() => handleSetViewMode(id)}
+                    className={`relative min-h-[32px] min-w-[32px] px-2 rounded-md inline-flex items-center justify-center gap-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      isActive ? 'text-[#030712] font-semibold' : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="episodes-view-active-pill"
+                        aria-hidden="true"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0.08, ease: LAYOUT_SETTLE_EASE }
+                            : DRAWER_CONTENT_SPRING
+                        }
+                        className="absolute inset-0 rounded-md bg-[#38BDF8]"
+                      />
+                    )}
+                    <Icon className="relative z-[1] w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="relative z-[1] hidden sm:inline">{label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {isTemporaryPlaylist && onAddMoreFiles ? (
@@ -1019,10 +1335,10 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
           );
         })()}
 
-        {/* Episode List or Poster Grid with spring-calibrated view switch */}
-        <AnimatePresence mode="wait" initial={false}>
+        {/* Episode List or Poster Grid with spring-calibrated view switch & staggered items */}
+        <AnimatePresence mode="wait">
           <motion.div
-            key={effectiveViewMode}
+            key={`${effectiveViewMode}:${selectedSeasonFilter}`}
             initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.992 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.995 }}
@@ -1073,99 +1389,111 @@ export const EpisodesMenu: React.FC<EpisodesMenuProps> = ({
               </div>
             ) : grouped.hasSeasonGroups ? (
               <div className="space-y-3" data-testid="episodes-season-groups">
-                {visibleGroups.map((group) => {
-                  const isCollapsed = Boolean(collapsedSeasons[group.key]) && !searchQuery.trim();
-                  const containsCurrent = group.key === activeSeasonKey;
-                  const watchedCount = group.items.filter(({ item }) =>
-                    Boolean(item.fileId && resumeMap[item.fileId]?.completed)
-                  ).length;
+                {(() => {
+                  let runningStaggerOffset = 0;
+                  return visibleGroups.map((group) => {
+                    const isCollapsed = Boolean(collapsedSeasons[group.key]) && !searchQuery.trim();
+                    const containsCurrent = group.key === activeSeasonKey;
+                    const watchedCount = group.items.filter(({ item }) =>
+                      Boolean(item.fileId && resumeMap[item.fileId]?.completed)
+                    ).length;
+                    const groupStaggerOffset = runningStaggerOffset;
+                    if (!isCollapsed) {
+                      runningStaggerOffset += group.items.length;
+                    }
 
-                  return (
-                    <section
-                      key={group.key}
-                      data-testid={`season-group-${group.key}`}
-                      aria-label={group.label}
-                      className="space-y-2"
-                    >
-                      <button
-                        type="button"
-                        aria-expanded={!isCollapsed}
-                        data-testid={`season-toggle-${group.key}`}
-                        onClick={() => toggleSeasonCollapse(group.key)}
-                        className={`w-full min-h-[38px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors border ${
-                          containsCurrent
-                            ? 'bg-[#38BDF8]/10 border-[#38BDF8]/30 text-[#F8FAFC]'
-                            : 'bg-[#030712]/60 border-[rgba(186,230,253,0.10)] hover:bg-[#1E293B]/70 text-[#E2E8F0]'
-                        }`}
+                    return (
+                      <section
+                        key={group.key}
+                        data-testid={`season-group-${group.key}`}
+                        aria-label={group.label}
+                        className="space-y-1.5"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <motion.span
-                            aria-hidden="true"
-                            animate={{ rotate: isCollapsed ? 0 : 90 }}
-                            transition={
-                              prefersReducedMotion
-                                ? { duration: 0.08, ease: LAYOUT_SETTLE_EASE }
-                                : DRAWER_CONTENT_SPRING
-                            }
-                            className="inline-flex items-center justify-center shrink-0"
-                          >
-                            <ChevronRight className="w-3.5 h-3.5 text-[#38BDF8]" />
-                          </motion.span>
-                          <Layers className="w-3.5 h-3.5 text-[#38BDF8]/80 shrink-0" />
-                          <span className="text-xs font-semibold truncate">{group.label}</span>
-                        </div>
+                        <button
+                          type="button"
+                          aria-expanded={!isCollapsed}
+                          data-testid={`season-toggle-${group.key}`}
+                          onClick={() => toggleSeasonCollapse(group.key)}
+                          className={`w-full min-h-[38px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors border ${
+                            containsCurrent
+                              ? 'bg-[#38BDF8]/10 border-[#38BDF8]/30 text-[#F8FAFC]'
+                              : 'bg-[#030712]/60 border-[rgba(186,230,253,0.10)] hover:bg-[#1E293B]/70 text-[#E2E8F0]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <motion.span
+                              aria-hidden="true"
+                              animate={{ rotate: isCollapsed ? 0 : 90 }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0.08, ease: LAYOUT_SETTLE_EASE }
+                                  : DRAWER_CONTENT_SPRING
+                              }
+                              className="inline-flex items-center justify-center shrink-0"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5 text-[#38BDF8]" />
+                            </motion.span>
+                            <Layers className="w-3.5 h-3.5 text-[#38BDF8]/80 shrink-0" />
+                            <span className="text-xs font-semibold truncate">{group.label}</span>
+                          </div>
 
-                        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#94A3B8] shrink-0">
-                          {containsCurrent && (
-                            <span className="text-[#38BDF8] font-sans font-medium">Playing</span>
-                          )}
-                          {watchedCount > 0 && (
-                            <span className="text-[#BAE6FD]">
-                              {watchedCount}/{group.items.length} watched
+                          <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#94A3B8] shrink-0">
+                            {containsCurrent && (
+                              <span className="text-[#38BDF8] font-sans font-medium">Playing</span>
+                            )}
+                            {watchedCount > 0 && (
+                              <span
+                                data-testid={`season-watched-count-${group.key}`}
+                                className="text-[#BAE6FD]"
+                              >
+                                {watchedCount}/{group.items.length} watched
+                              </span>
+                            )}
+                            <span>
+                              {group.items.length} {group.items.length === 1 ? 'ep' : 'eps'}
                             </span>
-                          )}
-                          <span>
-                            {group.items.length} {group.items.length === 1 ? 'ep' : 'eps'}
-                          </span>
-                        </div>
-                      </button>
+                          </div>
+                        </button>
 
-                      <AnimatePresence initial={false}>
-                        {!isCollapsed && (
-                          <motion.div
-                            key="season-items"
-                            initial={
-                              prefersReducedMotion
-                                ? { opacity: 0 }
-                                : { height: 0, opacity: 0, y: -4 }
-                            }
-                            animate={{ height: 'auto', opacity: 1, y: 0 }}
-                            exit={
-                              prefersReducedMotion
-                                ? { opacity: 0 }
-                                : { height: 0, opacity: 0, y: -4 }
-                            }
-                            transition={
-                              prefersReducedMotion
-                                ? { duration: 0.08, ease: LAYOUT_SETTLE_EASE }
-                                : {
-                                    height: DRAWER_CONTENT_SPRING,
-                                    y: DRAWER_CONTENT_SPRING,
-                                    opacity: { duration: 0.16, ease: LAYOUT_SETTLE_EASE },
-                                  }
-                            }
-                            className="overflow-hidden"
-                          >
-                            {renderEpisodeCollection(group.items, true)}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </section>
-                  );
-                })}
+                        <AnimatePresence>
+                          {!isCollapsed && (
+                            <motion.div
+                              key="season-items"
+                              initial={
+                                userToggledSeasons[group.key]
+                                  ? prefersReducedMotion
+                                    ? { opacity: 0 }
+                                    : { height: 0, opacity: 0, y: -4 }
+                                  : false
+                              }
+                              animate={{ height: 'auto', opacity: 1, y: 0 }}
+                              exit={
+                                prefersReducedMotion
+                                  ? { opacity: 0 }
+                                  : { height: 0, opacity: 0, y: -4 }
+                              }
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0.08, ease: LAYOUT_SETTLE_EASE }
+                                  : {
+                                      height: DRAWER_CONTENT_SPRING,
+                                      y: DRAWER_CONTENT_SPRING,
+                                      opacity: { duration: 0.16, ease: LAYOUT_SETTLE_EASE },
+                                    }
+                              }
+                              className="overflow-hidden"
+                            >
+                              {renderEpisodeCollection(group.items, true, groupStaggerOffset)}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </section>
+                    );
+                  });
+                })()}
               </div>
             ) : (
-              renderEpisodeCollection(visibleGroups[0]?.items ?? [], false)
+              renderEpisodeCollection(visibleGroups[0]?.items ?? [], false, 0)
             )}
           </motion.div>
         </AnimatePresence>

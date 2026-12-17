@@ -62,6 +62,7 @@ export function pruneResumeThumbnails(
   keepCount = MAX_RECENTLY_WATCHED
 ): Record<string, ResumeRecord> {
   const sortedIds = Object.values(resumeMap)
+    .filter((r): r is ResumeRecord => Boolean(r && typeof r === 'object' && r.fileId))
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     .map((r) => r.fileId);
   const keepSet = new Set(sortedIds.slice(0, keepCount));
@@ -69,6 +70,10 @@ export function pruneResumeThumbnails(
   let changed = false;
   const next: Record<string, ResumeRecord> = {};
   for (const [id, rec] of Object.entries(resumeMap)) {
+    if (!rec || typeof rec !== 'object') {
+      changed = true;
+      continue;
+    }
     if (!keepSet.has(id) && rec.thumbnailDataUrl) {
       const { thumbnailDataUrl: _drop, ...rest } = rec;
       next[id] = rest;

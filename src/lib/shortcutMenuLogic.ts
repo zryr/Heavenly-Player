@@ -74,6 +74,8 @@ const SHORTCUT_SEARCH_KEYWORDS: Partial<Record<ShortcutActionId, string>> = {
   toggleFps: 'stats telemetry performance frames',
   toggleTranscript: 'captions dialogue lines search',
   addBookmark: 'timestamp pin note mark save moment',
+  prevBookmark: 'timestamp pin jump backward previous saved moment bracket',
+  nextBookmark: 'timestamp pin jump forward next saved moment bracket',
   goToTime: 'jump seek time timestamp goto position percent',
   frameStepBack: 'single frame step backward comma',
   frameStepForward: 'single frame step forward period',

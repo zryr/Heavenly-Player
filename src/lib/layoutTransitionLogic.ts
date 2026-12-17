@@ -180,6 +180,126 @@ export const DRAWER_CONTENT_SPRING: SpringTransitionSpec = {
   restSpeed: 0.25,
 };
 
+/**
+ * Calibrated springs for EpisodesMenu list rows and poster grid cards:
+ * - Entrance spring settles smoothly without wobble (zeta ~ 0.89).
+ * - Hover spring provides crisp, immediate tactile elevation (zeta ~ 0.83).
+ */
+export const EPISODE_ITEM_ENTRANCE_SPRING: SpringTransitionSpec = {
+  type: 'spring',
+  stiffness: 420,
+  damping: 32,
+  mass: 0.78,
+  restDelta: 0.002,
+  restSpeed: 0.02,
+};
+
+export const EPISODE_ITEM_HOVER_SPRING: SpringTransitionSpec = {
+  type: 'spring',
+  stiffness: 500,
+  damping: 30,
+  mass: 0.65,
+  restDelta: 0.002,
+  restSpeed: 0.02,
+};
+
+/** Cap stagger cascade so large 40+ episode folders stay snappy and immediately readable. */
+export const MAX_EPISODE_STAGGER_ITEMS = 12;
+
+export interface EpisodeItemMotionSpec {
+  delaySec: number;
+  initial: { opacity: number; x: number; y: number; scale: number };
+  animate: { opacity: number; x: number; y: number; scale: number };
+  whileHover?: { x?: number; y?: number; scale?: number; transition: StageMotionTransition };
+  whileTap?: { scale: number; transition: StageMotionTransition };
+  transition: {
+    x: StageMotionTransition & { delay?: number };
+    y: StageMotionTransition & { delay?: number };
+    scale: StageMotionTransition & { delay?: number };
+    opacity: TweenTransitionSpec & { delay?: number };
+  };
+}
+
+/**
+ * Pure Framer Motion spec for EpisodesMenu list rows and poster grid cards.
+ * Produces capped staggered entrance cascades, compositor-only hover/tap micro-interactions,
+ * and a zero-travel reduced-motion fallback.
+ */
+export function getEpisodeItemMotionSpec(
+  viewMode: 'list' | 'grid',
+  index: number,
+  reducedMotion = false
+): EpisodeItemMotionSpec {
+  if (reducedMotion) {
+    const quickTween: TweenTransitionSpec = {
+      type: 'tween',
+      duration: 0.08,
+      ease: LAYOUT_SETTLE_EASE,
+    };
+    return {
+      delaySec: 0,
+      initial: { opacity: 0, x: 0, y: 0, scale: 1 },
+      animate: { opacity: 1, x: 0, y: 0, scale: 1 },
+      transition: {
+        x: quickTween,
+        y: quickTween,
+        scale: quickTween,
+        opacity: quickTween,
+      },
+    };
+  }
+
+  const safeIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
+  const clampedIndex = Math.min(safeIndex, MAX_EPISODE_STAGGER_ITEMS - 1);
+  const stepSec = viewMode === 'grid' ? 0.032 : 0.026;
+  const delaySec = Number((0.02 + clampedIndex * stepSec).toFixed(3));
+
+  if (viewMode === 'grid') {
+    return {
+      delaySec,
+      initial: { opacity: 0, x: 0, y: 12, scale: 0.962 },
+      animate: { opacity: 1, x: 0, y: 0, scale: 1 },
+      whileHover: {
+        y: -3,
+        scale: 1.018,
+        transition: EPISODE_ITEM_HOVER_SPRING,
+      },
+      whileTap: {
+        scale: 0.985,
+        transition: EPISODE_ITEM_HOVER_SPRING,
+      },
+      transition: {
+        x: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+        y: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+        scale: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+        opacity: { type: 'tween', duration: 0.16, ease: LAYOUT_SETTLE_EASE, delay: delaySec },
+      },
+    };
+  }
+
+  return {
+    delaySec,
+    initial: { opacity: 0, x: 4, y: 10, scale: 0.988 },
+    animate: { opacity: 1, x: 0, y: 0, scale: 1 },
+    whileHover: {
+      x: 2,
+      y: -1,
+      scale: 1.006,
+      transition: EPISODE_ITEM_HOVER_SPRING,
+    },
+    whileTap: {
+      scale: 0.992,
+      transition: EPISODE_ITEM_HOVER_SPRING,
+    },
+    transition: {
+      x: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+      y: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+      scale: { ...EPISODE_ITEM_ENTRANCE_SPRING, delay: delaySec },
+      opacity: { type: 'tween', duration: 0.15, ease: LAYOUT_SETTLE_EASE, delay: delaySec },
+    },
+  };
+}
+
 /** Signature asymmetric deceleration curve for compact popover & side-menu exits. */
 export const DRAWER_EXIT_EASE: readonly [number, number, number, number] = [0.32, 0.72, 0, 1];
 

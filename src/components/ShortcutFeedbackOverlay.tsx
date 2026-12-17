@@ -80,6 +80,9 @@ function renderShortcutIcon(actionId: ShortcutActionId, detail?: string) {
       return <FileText className={cls} />;
     case 'addBookmark':
       return <Bookmark className={`${cls} fill-current`} />;
+    case 'prevBookmark':
+    case 'nextBookmark':
+      return <Bookmark className={cls} />;
     case 'frameStepBack':
       return <StepBack className={cls} />;
     case 'frameStepForward':

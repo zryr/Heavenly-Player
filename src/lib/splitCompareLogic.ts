@@ -169,6 +169,40 @@ export function computeMiniPlayerSeekTime(
 }
 
 /**
+ * Resolves a keyboard slider seek action for the In-Page Mini-Player progress scrubber.
+ * Returns `null` if the key is unrelated or duration is non-positive so normal navigation continues.
+ */
+export function computeMiniPlayerKeyboardSeekTime(input: {
+  currentTime: number;
+  duration: number;
+  key: string;
+  shiftKey?: boolean;
+}): number | null {
+  if (!Number.isFinite(input.duration) || input.duration <= 0) {
+    return null;
+  }
+  const safeCurrent = Number.isFinite(input.currentTime)
+    ? Math.max(0, Math.min(input.duration, input.currentTime))
+    : 0;
+  const step = input.shiftKey ? 15 : 5;
+
+  switch (input.key) {
+    case 'ArrowRight':
+    case 'ArrowUp':
+      return Math.min(input.duration, safeCurrent + step);
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      return Math.max(0, safeCurrent - step);
+    case 'Home':
+      return 0;
+    case 'End':
+      return input.duration;
+    default:
+      return null;
+  }
+}
+
+/**
  * Determines whether the In-Page Mini-Player overlay controls should be visibly surfaced.
  * Keeps controls hidden during uninterrupted hover-free playback so the small video frame stays clear.
  */

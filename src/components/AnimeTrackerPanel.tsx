@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   ExternalLink,
+  Film,
   RefreshCw,
   Search,
   Unlink,
 } from 'lucide-react';
+import { sanitizeRemotePosterUrl } from '../lib/animeEpisodePosterLogic';
 import { buildAniListAuthUrl } from '../lib/animeTracker';
 import type {
   AnimeCandidate,
@@ -38,6 +40,27 @@ interface AnimeTrackerPanelProps {
   onSkipTracking: () => void;
   onRetryProvider: (provider: AnimeProviderId) => void;
 }
+
+const CandidateCoverThumb: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
+  const [failed, setFailed] = useState(false);
+  const safeUrl = sanitizeRemotePosterUrl(src);
+  if (!safeUrl || failed) {
+    return (
+      <div className="w-8 h-11 rounded-md bg-[#030712] border border-[rgba(186,230,253,0.14)] flex items-center justify-center shrink-0">
+        <Film className="w-3.5 h-3.5 text-[#38BDF8]/55" aria-hidden="true" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={safeUrl}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="w-8 h-11 rounded-md object-cover bg-[#030712] border border-[rgba(186,230,253,0.14)] shrink-0"
+    />
+  );
+};
 
 export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
   providers,
@@ -485,25 +508,28 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
               )}
 
               {searchResults.length > 0 && (
-                <div className="space-y-1 max-h-48 overflow-y-auto hp-scroll">
+                <div className="space-y-1 max-h-56 overflow-y-auto hp-scroll">
                   {searchResults.map((cand) => (
                     <button
                       key={cand.id}
                       type="button"
                       onClick={() => handleConfirmCandidate(cand)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#1E293B]/60 hover:bg-[#38BDF8]/16 text-left flex items-center justify-between gap-2 transition-colors"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#1E293B]/60 hover:bg-[#38BDF8]/16 text-left flex items-center justify-between gap-2.5 transition-colors"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-[#F8FAFC] truncate">
-                          {cand.title}
-                        </div>
-                        <div className="text-[11px] text-[#94A3B8] tabular-nums">
-                          {cand.format || 'ANIME'}
-                          {cand.seasonYear ? ` · ${cand.seasonYear}` : ''}
-                          {cand.episodes ? ` · ${cand.episodes} eps` : ''}
-                          {cand.existingProgress != null
-                            ? ` · Watched ${cand.existingProgress}`
-                            : ''}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CandidateCoverThumb src={cand.coverImage} alt={`${cand.title} cover`} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[#F8FAFC] truncate">
+                            {cand.title}
+                          </div>
+                          <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                            {cand.format || 'ANIME'}
+                            {cand.seasonYear ? ` · ${cand.seasonYear}` : ''}
+                            {cand.episodes ? ` · ${cand.episodes} eps` : ''}
+                            {cand.existingProgress != null
+                              ? ` · Watched ${cand.existingProgress}`
+                              : ''}
+                          </div>
                         </div>
                       </div>
                       <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />

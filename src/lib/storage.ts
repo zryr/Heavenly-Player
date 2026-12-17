@@ -170,12 +170,17 @@ export function createDefaultProviders(): Record<AnimeProviderId, ProviderConnec
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function safeReadJson<T>(key: string): Partial<T> | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
-    return JSON.parse(raw) as Partial<T>;
+    const parsed = JSON.parse(raw);
+    return isPlainObject(parsed) ? (parsed as Partial<T>) : null;
   } catch {
     return null;
   }
@@ -196,7 +201,28 @@ export function loadPreferences(): PersistentPreferences {
   const saved = safeReadJson<PersistentPreferences>(PREFS_KEY);
   if (!saved) return defaults;
 
-  const savedVideo = saved.video ?? ({} as Partial<PersistentPreferences['video']>);
+  const savedAudio = isPlainObject(saved.audio)
+    ? (saved.audio as Partial<PersistentPreferences['audio']>)
+    : {};
+  const savedEq = isPlainObject(savedAudio.eq)
+    ? (savedAudio.eq as Partial<PersistentPreferences['audio']['eq']>)
+    : {};
+  const savedSubtitles = isPlainObject(saved.subtitles)
+    ? (saved.subtitles as Partial<PersistentPreferences['subtitles']>)
+    : {};
+  const savedVideo = isPlainObject(saved.video)
+    ? (saved.video as Partial<PersistentPreferences['video']>)
+    : {};
+  const savedColor = isPlainObject(savedVideo.color)
+    ? (savedVideo.color as Partial<PersistentPreferences['video']['color']>)
+    : {};
+  const savedGestures = isPlainObject(saved.gestures)
+    ? (saved.gestures as Partial<PersistentPreferences['gestures']>)
+    : {};
+  const savedSchoolMode = isPlainObject(saved.schoolMode)
+    ? (saved.schoolMode as Partial<PersistentPreferences['schoolMode']>)
+    : {};
+
   const rawShaderMode = savedVideo.anime4kMode;
   const normalizedShaderMode: Anime4KMode = VALID_SHADER_MODES.has(rawShaderMode as Anime4KMode)
     ? (rawShaderMode as Anime4KMode)
@@ -210,18 +236,22 @@ export function loadPreferences(): PersistentPreferences {
   return {
     audio: {
       ...defaults.audio,
-      ...(saved.audio ?? {}),
-      volumeBoostPct: clampVolumeBoostPct(saved.audio?.volumeBoostPct ?? defaults.audio.volumeBoostPct),
-      loudnessMode: normalizeLoudnessMode(saved.audio?.loudnessMode ?? defaults.audio.loudnessMode),
+      ...savedAudio,
+      volumeBoostPct: clampVolumeBoostPct(
+        savedAudio.volumeBoostPct ?? defaults.audio.volumeBoostPct
+      ),
+      loudnessMode: normalizeLoudnessMode(
+        savedAudio.loudnessMode ?? defaults.audio.loudnessMode
+      ),
       eq: {
         ...defaults.audio.eq,
-        ...(saved.audio?.eq ?? {}),
+        ...savedEq,
       },
     },
     subtitles: {
       ...defaults.subtitles,
-      ...(saved.subtitles ?? {}),
-      appearance: normalizeSubtitleAppearance(saved.subtitles?.appearance),
+      ...savedSubtitles,
+      appearance: normalizeSubtitleAppearance(savedSubtitles.appearance),
     },
     video: {
       ...defaults.video,
@@ -232,17 +262,20 @@ export function loadPreferences(): PersistentPreferences {
       customPresets: normalizeCustomPresets(savedVideo.customPresets),
       color: {
         ...defaults.video.color,
-        ...(savedVideo.color ?? {}),
+        ...savedColor,
       },
     },
     gestures: {
       ...defaults.gestures,
-      ...(saved.gestures ?? {}),
+      ...savedGestures,
     },
-    shortcuts: mergeSavedShortcuts(defaults.shortcuts, saved.shortcuts),
+    shortcuts: mergeSavedShortcuts(
+      defaults.shortcuts,
+      isPlainObject(saved.shortcuts) ? saved.shortcuts : undefined
+    ),
     schoolMode: {
       ...defaults.schoolMode,
-      ...(saved.schoolMode ?? {}),
+      ...savedSchoolMode,
     },
   };
 }
@@ -254,13 +287,13 @@ export function savePreferences(prefs: PersistentPreferences): boolean {
 function normalizeStoredBookmarks(
   raw: unknown
 ): Record<string, VideoBookmark[]> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!isPlainObject(raw)) return {};
   const result: Record<string, VideoBookmark[]> = {};
-  for (const [fileId, items] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [fileId, items] of Object.entries(raw)) {
     if (!Array.isArray(items)) continue;
     const cleaned: VideoBookmark[] = [];
     for (const item of items) {
-      if (!item || typeof item !== 'object') continue;
+      if (!isPlainObject(item)) continue;
       const bm = item as Partial<VideoBookmark>;
       if (
         typeof bm.id !== 'string' ||
@@ -293,24 +326,101 @@ function normalizeStoredBookmarks(
   return result;
 }
 
+function normalizeStoredResumeMap(raw: unknown): Record<string, ResumeRecord> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, ResumeRecord> = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (!isPlainObject(item)) continue;
+    const r = item as Partial<ResumeRecord>;
+    if (typeof r.fileId !== 'string' || !r.fileId || typeof r.fileName !== 'string' || !r.fileName) {
+      continue;
+    }
+    out[key] = {
+      fileId: r.fileId,
+      fileName: r.fileName,
+      fileSize: typeof r.fileSize === 'number' && Number.isFinite(r.fileSize) ? r.fileSize : 0,
+      positionSec:
+        typeof r.positionSec === 'number' && Number.isFinite(r.positionSec)
+          ? Math.max(0, r.positionSec)
+          : 0,
+      durationSec:
+        typeof r.durationSec === 'number' && Number.isFinite(r.durationSec)
+          ? Math.max(0, r.durationSec)
+          : 0,
+      completed: Boolean(r.completed),
+      updatedAt: typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) ? r.updatedAt : 0,
+      ...(typeof r.thumbnailDataUrl === 'string' && r.thumbnailDataUrl.startsWith('data:image/')
+        ? { thumbnailDataUrl: r.thumbnailDataUrl }
+        : {}),
+      ...(typeof r.lastCapturedAtSec === 'number' && Number.isFinite(r.lastCapturedAtSec)
+        ? { lastCapturedAtSec: r.lastCapturedAtSec }
+        : {}),
+      ...(r.sourceKind === 'file' || r.sourceKind === 'url' || r.sourceKind === 'magnet'
+        ? { sourceKind: r.sourceKind }
+        : {}),
+      ...(typeof r.sourceUrl === 'string' ? { sourceUrl: r.sourceUrl } : {}),
+    };
+  }
+  return out;
+}
+
+function normalizeStoredSubtitleOffsets(raw: unknown): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function normalizeStoredTrackingMap(raw: unknown): Record<string, FileTrackingRecord> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, FileTrackingRecord> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isPlainObject(val)) continue;
+    const rec = val as Partial<FileTrackingRecord>;
+    if (
+      typeof rec.fileId !== 'string' ||
+      !rec.fileId ||
+      !isPlainObject(rec.match) ||
+      typeof rec.match.title !== 'string'
+    ) {
+      continue;
+    }
+    out[key] = rec as FileTrackingRecord;
+  }
+  return out;
+}
+
+function normalizeLastConfirmedAnime(raw: unknown): ConfirmedAnimeMatch | null {
+  if (!isPlainObject(raw)) return null;
+  const m = raw as Partial<ConfirmedAnimeMatch>;
+  if (typeof m.title !== 'string' || !m.title.trim()) return null;
+  return m as ConfirmedAnimeMatch;
+}
+
 export function loadPerFileStore(): PerFileStore {
   const defaults = createDefaultPerFileStore();
   const saved = safeReadJson<PerFileStore>(FILES_KEY);
   if (!saved) return defaults;
   return {
-    resume: saved.resume ?? {},
-    subtitleOffsetsMs: saved.subtitleOffsetsMs ?? {},
-    tracking: saved.tracking ?? {},
+    resume: normalizeStoredResumeMap(saved.resume),
+    subtitleOffsetsMs: normalizeStoredSubtitleOffsets(saved.subtitleOffsetsMs),
+    tracking: normalizeStoredTrackingMap(saved.tracking),
     bookmarks: normalizeStoredBookmarks(saved.bookmarks),
-    lastConfirmedAnime: saved.lastConfirmedAnime ?? null,
+    lastConfirmedAnime: normalizeLastConfirmedAnime(saved.lastConfirmedAnime),
   };
 }
 
 export function savePerFileStore(store: PerFileStore): boolean {
-  const resumeEntries = Object.entries(store.resume);
+  const resumeEntries = Object.entries(store.resume).filter(([, rec]) =>
+    Boolean(rec && typeof rec === 'object')
+  );
   let nextResume = store.resume;
   if (resumeEntries.length > 120) {
-    resumeEntries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
+    resumeEntries.sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0));
     nextResume = Object.fromEntries(resumeEntries.slice(0, 120));
   }
   nextResume = pruneResumeThumbnails(nextResume, 5);
@@ -322,8 +432,14 @@ export function loadProviders(): Record<AnimeProviderId, ProviderConnectionConfi
   const saved = safeReadJson<Record<AnimeProviderId, ProviderConnectionConfig>>(PROVIDERS_KEY);
   if (!saved) return defaults;
   return {
-    anilist: { ...defaults.anilist, ...(saved.anilist ?? {}) },
-    mal: { ...defaults.mal, ...(saved.mal ?? {}) },
+    anilist: {
+      ...defaults.anilist,
+      ...(isPlainObject(saved.anilist) ? saved.anilist : {}),
+    },
+    mal: {
+      ...defaults.mal,
+      ...(isPlainObject(saved.mal) ? saved.mal : {}),
+    },
   };
 }
 
@@ -340,7 +456,46 @@ export function loadRecentFolders(): RecentFolderRecord[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return (parsed as RecentFolderRecord[]).slice(0, 12);
+    const cleaned: RecentFolderRecord[] = [];
+    for (const entry of parsed) {
+      if (!isPlainObject(entry)) continue;
+      const folder = entry as Partial<RecentFolderRecord>;
+      if (typeof folder.id !== 'string' || !folder.id || typeof folder.label !== 'string' || !folder.label) {
+        continue;
+      }
+      const sourceKind: RecentFolderRecord['sourceKind'] =
+        folder.sourceKind === 'handle' || folder.sourceKind === 'multi-file'
+          ? folder.sourceKind
+          : 'input';
+      cleaned.push({
+        id: folder.id,
+        label: folder.label,
+        sourceKind,
+        hasPersistentHandle: Boolean(folder.hasPersistentHandle),
+        fileCount:
+          typeof folder.fileCount === 'number' && Number.isFinite(folder.fileCount)
+            ? Math.max(0, folder.fileCount)
+            : 0,
+        files: Array.isArray(folder.files)
+          ? folder.files.filter((f) => isPlainObject(f))
+          : [],
+        updatedAt:
+          typeof folder.updatedAt === 'number' && Number.isFinite(folder.updatedAt)
+            ? folder.updatedAt
+            : 0,
+        ...(typeof folder.lastPlayedRelativePath === 'string'
+          ? { lastPlayedRelativePath: folder.lastPlayedRelativePath }
+          : {}),
+        ...(typeof folder.lastPlayedFileName === 'string'
+          ? { lastPlayedFileName: folder.lastPlayedFileName }
+          : {}),
+        ...(typeof folder.lastPlayedFileId === 'string'
+          ? { lastPlayedFileId: folder.lastPlayedFileId }
+          : {}),
+      });
+      if (cleaned.length >= 12) break;
+    }
+    return cleaned;
   } catch {
     return [];
   }

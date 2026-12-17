@@ -9,6 +9,19 @@ import {
   shouldOfferResume,
 } from './fileIdentity';
 import {
+  extractShowTitleFromEpisodeGroup,
+  mergeSeriesEpisodeMetadata,
+  parseAniListMediaEpisodeMetadata,
+  parseAniListStreamingEpisodeTitle,
+  parseAniZipEpisodeMetadata,
+  parseJikanEpisodeVideosMetadata,
+  pickBestAniListSearchCandidate,
+  resolveGroupMetadataQuerySpec,
+  resolveMetadataPosterForEpisode,
+  sanitizeRemotePosterUrl,
+} from './animeEpisodePosterLogic';
+import { AnimeEpisodePosterFetcher } from '../engine/animeEpisodePosterFetcher';
+import {
   applyExplicitSubtitleChoice,
   applySubtitlePickerDismissed,
   buildSubtitleExportFilename,
@@ -81,6 +94,7 @@ import {
 } from './sleepTimerLogic';
 import {
   clampSplitPositionPct,
+  computeMiniPlayerKeyboardSeekTime,
   computeMiniPlayerProgressPct,
   computeMiniPlayerSeekTime,
   computeSplitPointerPct,
@@ -136,7 +150,15 @@ import {
   exportPlayerProfileBackup,
   parsePlayerProfileBackup,
 } from './profileBackupLogic';
-import { createDefaultPreferences } from './storage';
+import type { FileTrackingRecord } from '../types/player';
+import {
+  createDefaultPreferences,
+  loadPerFileStore,
+  loadPreferences,
+  loadProviders,
+  loadRecentFolders,
+  savePerFileStore,
+} from './storage';
 import {
   computePrunedRecordIds,
   mergeResumeRecord,
@@ -144,6 +166,7 @@ import {
   normalizeStoredProgressRecord,
   removeProgressRecordFromMap,
   shouldPersistProgressUpdate,
+  toggleEpisodeWatchedRecord,
 } from './progressSyncLogic';
 import {
   clampMediaReadyState,
@@ -221,8 +244,12 @@ import {
   parseSeasonFromFolderPath,
   removeEpisodeFromQueue,
   resolveCompanionSubtitlesForDrop,
+  resolveCompanionSubtitlesForFolder,
 } from './folderLogic';
-import { readPlayableFilesFromDirectoryHandle } from './folderStore';
+import {
+  readFolderMediaEntriesFromDirectoryHandle,
+  readPlayableFilesFromDirectoryHandle,
+} from './folderStore';
 import {
   buildShortcutMenuEntries,
   filterShortcutMenuEntries,
@@ -278,11 +305,13 @@ import {
   computeInlineThumbnailScrubTime,
   deleteBookmarkFromMap,
   filterBookmarks,
+  findActiveBookmarkId,
   formatBookmarkTimeDelta,
   getAllBookmarksFlattened,
   mergeImportedBookmarksForFile,
   normalizeBookmarkTags,
   renameBookmarkInMap,
+  resolveBookmarkStepTarget,
   updateBookmarkInMap,
   upsertBookmarkForFile,
 } from './bookmarkLogic';
@@ -315,11 +344,14 @@ import {
   DRAWER_EXIT_SPRING,
   DRAWER_SCALE_SPRING,
   DRAWER_SLIDE_SPRING,
+  EPISODE_ITEM_ENTRANCE_SPRING,
+  EPISODE_ITEM_HOVER_SPRING,
   formatPlayerStageTransform,
   FULL_WINDOW_STAGE_SPRING,
   getBookmarkMarkerMotionSpec,
   getBookmarkSaveBadgeMotionSpec,
   getDrawerExitSpringWithVelocity,
+  getEpisodeItemMotionSpec,
   getFullWindowScaleImpulse,
   getFullWindowStageTransition,
   getIdleBackdropMotionSpec,
@@ -333,6 +365,7 @@ import {
   getTransportBarMotionSpec,
   HUD_BADGE_SPRING,
   IDLE_BACKDROP_SPRING,
+  MAX_EPISODE_STAGGER_ITEMS,
   MINI_PLAYER_BORDER_SPRING,
   MINI_PLAYER_LAYOUT_SPRING,
   MODAL_SURFACE_SPRING,
@@ -1731,7 +1764,7 @@ test('shortcutMenuLogic reflects live custom prefs.shortcuts, supports multi-tok
 
   // Search by action name
   const byAction = filterShortcutMenuEntries(entries, 'bookmark');
-  assert.deepEqual(byAction.map((e) => e.id), ['addBookmark']);
+  assert.deepEqual(byAction.map((e) => e.id), ['addBookmark', 'prevBookmark', 'nextBookmark']);
 
   // Search by custom key combo
   const byKey = filterShortcutMenuEntries(entries, 'shift k');
@@ -2890,6 +2923,43 @@ test('splitCompareLogic clamps divider, computes swapped clip-paths, summarizes 
   assert.equal(computeMiniPlayerProgressPct(10, 0), 0);
   assert.equal(computeMiniPlayerSeekTime(200, 100, 200, 120), 60);
   assert.equal(computeMiniPlayerSeekTime(50, 100, 200, 120), 0);
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 30, duration: 120, key: 'ArrowRight' }),
+    35
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({
+      currentTime: 30,
+      duration: 120,
+      key: 'ArrowLeft',
+      shiftKey: true,
+    }),
+    15
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 2, duration: 120, key: 'ArrowLeft' }),
+    0
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 118, duration: 120, key: 'ArrowUp' }),
+    120
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 50, duration: 120, key: 'Home' }),
+    0
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 50, duration: 120, key: 'End' }),
+    120
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 50, duration: 120, key: 'Tab' }),
+    null
+  );
+  assert.equal(
+    computeMiniPlayerKeyboardSeekTime({ currentTime: 10, duration: 0, key: 'ArrowRight' }),
+    null
+  );
   assert.equal(
     shouldShowMiniPlayerControls({ isPlaying: true, isHovered: false, isFocused: false }),
     false
@@ -4482,10 +4552,624 @@ test('profileBackupLogic exports OAuth-free profile JSON, strips large thumbnail
   assert.equal(parsePlayerProfileBackup(JSON.stringify({ app: 'Heavenly Player' })).ok, false);
 });
 
+test('getEpisodeItemMotionSpec provides capped staggered entrance springs, smooth list/grid hover lifts, and reduced-motion fallbacks', () => {
+  const list0 = getEpisodeItemMotionSpec('list', 0, false);
+  const list1 = getEpisodeItemMotionSpec('list', 1, false);
+  const list25 = getEpisodeItemMotionSpec('list', 25, false);
+  const listCap = getEpisodeItemMotionSpec('list', MAX_EPISODE_STAGGER_ITEMS - 1, false);
 
+  assert.ok(list1.delaySec > list0.delaySec, 'List stagger delay must increase monotonically');
+  assert.equal(list25.delaySec, listCap.delaySec, 'Long episode queues must cap stagger delay');
+  assert.equal(list0.transition.y.type, 'spring');
+  assert.equal(list0.transition.y.stiffness, EPISODE_ITEM_ENTRANCE_SPRING.stiffness);
+  assert.equal(list0.whileHover?.transition, EPISODE_ITEM_HOVER_SPRING);
+  assert.ok((list0.whileHover?.x ?? 0) > 0 && (list0.whileHover?.y ?? 0) < 0);
+  assert.ok((list0.whileTap?.scale ?? 1) < 1);
 
+  const grid0 = getEpisodeItemMotionSpec('grid', 0, false);
+  const grid2 = getEpisodeItemMotionSpec('grid', 2, false);
+  assert.ok(grid2.delaySec > grid0.delaySec, 'Grid stagger delay must increase monotonically');
+  assert.ok((grid0.whileHover?.y ?? 0) <= -2 && (grid0.whileHover?.scale ?? 1) > 1.01);
+  assert.ok(grid0.initial.scale < list0.initial.scale, 'Grid cards should settle from subtle depth scale');
 
+  // Reduced motion eliminates spatial travel, stagger delay, and hover scale
+  const reduced = getEpisodeItemMotionSpec('grid', 5, true);
+  assert.equal(reduced.delaySec, 0);
+  assert.equal(reduced.initial.x, 0);
+  assert.equal(reduced.initial.y, 0);
+  assert.equal(reduced.initial.scale, 1);
+  assert.equal(reduced.whileHover, undefined);
+  assert.equal(reduced.whileTap, undefined);
+  assert.equal(reduced.transition.opacity.type, 'tween');
+});
 
+test('toggleEpisodeWatchedRecord marks episodes watched and unwatched while preserving poster thumbnails and duration', () => {
+  const ep = { fileId: 'ep-02', fileName: 'Show - S01E02.mkv', fileSize: 450_000_000 };
 
+  // Mark an unseen episode as watched
+  const first = toggleEpisodeWatchedRecord(undefined, ep, 1700000100000);
+  assert.equal(first.markedWatched, true);
+  assert.equal(first.nextRecord.completed, true);
+  assert.equal(first.nextRecord.fileId, 'ep-02');
+  assert.equal(first.nextRecord.updatedAt, 1700000100000);
+
+  // Mark an in-progress episode (with duration & thumbnail) as watched
+  const inProgress: ResumeRecord = {
+    fileId: 'ep-02',
+    fileName: 'Show - S01E02.mkv',
+    fileSize: 450_000_000,
+    positionSec: 412,
+    durationSec: 1440,
+    completed: false,
+    updatedAt: 1700000050000,
+    thumbnailDataUrl: 'data:image/jpeg;base64,abc123',
+  };
+  const marked = toggleEpisodeWatchedRecord(inProgress, ep, 1700000200000);
+  assert.equal(marked.markedWatched, true);
+  assert.equal(marked.nextRecord.completed, true);
+  assert.equal(marked.nextRecord.positionSec, 1440);
+  assert.equal(marked.nextRecord.thumbnailDataUrl, 'data:image/jpeg;base64,abc123');
+
+  // Toggle back to unwatched — resets position to 0 while retaining duration & poster
+  const unmarked = toggleEpisodeWatchedRecord(marked.nextRecord, ep, 1700000300000);
+  assert.equal(unmarked.markedWatched, false);
+  assert.equal(unmarked.nextRecord.completed, false);
+  assert.equal(unmarked.nextRecord.positionSec, 0);
+  assert.equal(unmarked.nextRecord.durationSec, 1440);
+  assert.equal(unmarked.nextRecord.thumbnailDataUrl, 'data:image/jpeg;base64,abc123');
+});
+
+test('bookmarkLogic resolveBookmarkStepTarget & findActiveBookmarkId step accurately without stalling and preserve shortcut conflict safety', () => {
+  const mkBm = (id: string, timeSec: number, label: string): VideoBookmark => ({
+    id,
+    fileId: 'f1',
+    fileName: 'ep01.mkv',
+    timeSec,
+    label,
+    createdAt: 1000 + timeSec,
+  });
+
+  // Intentionally unsorted input to verify chronological normalization
+  const bookmarks = [mkBm('b3', 180, 'Outro'), mkBm('b1', 12, 'Cold Open'), mkBm('b2', 75, 'Sakuga Cut')];
+
+  // Empty & invalid input safety
+  assert.equal(resolveBookmarkStepTarget([], 10, 'next'), null);
+  assert.equal(resolveBookmarkStepTarget(bookmarks, Number.NaN, 'prev'), null);
+  assert.equal(findActiveBookmarkId([], 10), null);
+
+  // Next stepping across boundaries
+  const n1 = resolveBookmarkStepTarget(bookmarks, 0, 'next');
+  assert.equal(n1?.bookmark.id, 'b1');
+  assert.equal(n1?.index, 0);
+  assert.equal(n1?.total, 3);
+
+  const n2 = resolveBookmarkStepTarget(bookmarks, 12.1, 'next');
+  assert.equal(n2?.bookmark.id, 'b2');
+
+  const nEnd = resolveBookmarkStepTarget(bookmarks, 180, 'next');
+  assert.equal(nEnd, null);
+
+  // Previous stepping crosses current bookmark cleanly instead of stalling at b2
+  const p1 = resolveBookmarkStepTarget(bookmarks, 75.2, 'prev');
+  assert.equal(p1?.bookmark.id, 'b1');
+  assert.equal(p1?.index, 0);
+
+  const p2 = resolveBookmarkStepTarget(bookmarks, 190, 'prev');
+  assert.equal(p2?.bookmark.id, 'b3');
+
+  const pStart = resolveBookmarkStepTarget(bookmarks, 12.3, 'prev');
+  assert.equal(pStart, null);
+
+  // Active bookmark detection within tolerance chooses closest
+  assert.equal(findActiveBookmarkId(bookmarks, 75.4), 'b2');
+  assert.equal(findActiveBookmarkId(bookmarks, 40), null);
+
+  // Shortcut registration & migration conflict safety
+  const defaults = createDefaultShortcuts();
+  assert.equal(defaults.prevBookmark, 'Shift+BracketLeft');
+  assert.equal(defaults.nextBookmark, 'Shift+BracketRight');
+  assert.deepEqual(parseBindingKeycaps(defaults.prevBookmark), ['Shift', '[']);
+  assert.deepEqual(parseBindingKeycaps(defaults.nextBookmark), ['Shift', ']']);
+  assert.equal(findShortcutConflicts(defaults, 'prevBookmark', defaults.prevBookmark).length, 0);
+  assert.equal(findShortcutConflicts(defaults, 'nextBookmark', defaults.nextBookmark).length, 0);
+
+  const migratedConflict = mergeSavedShortcuts(defaults, {
+    speedDown: 'Shift+BracketLeft',
+  });
+  assert.equal(migratedConflict.speedDown, 'Shift+BracketLeft');
+  assert.equal(migratedConflict.prevBookmark, '');
+  assert.equal(migratedConflict.nextBookmark, 'Shift+BracketRight');
+});
+
+test('folder sidecar subtitle pairing isolates seasons/directories, supports nested Subs folders, and collects subtitle handles', async () => {
+  const mkFile = (name: string, size = 100) =>
+    new File([new Uint8Array(Math.min(size, 16))], name, { lastModified: 1000 });
+
+  const s1Ep1 = mkFile('01.mkv', 2000);
+  const s1Ep1Ass = mkFile('01.ass', 120);
+  const s1Ep1Srt = mkFile('01.en.srt', 90);
+  const s2Ep1 = mkFile('01.mkv', 3000);
+  const s2Ep1Srt = mkFile('01.srt', 80);
+  const nestedSub = mkFile('02.ass', 140);
+  const s1Ep2 = mkFile('02.mkv', 2100);
+
+  const videoEntries = [
+    { file: s1Ep1, relativePath: 'Show/Season 01/01.mkv' },
+    { file: s1Ep2, relativePath: 'Show/Season 01/02.mkv' },
+    { file: s2Ep1, relativePath: 'Show/Season 02/01.mkv' },
+  ];
+  const subtitleEntries = [
+    { file: s1Ep1Srt, relativePath: 'Show/Season 01/01.en.srt' },
+    { file: s1Ep1Ass, relativePath: 'Show/Season 01/01.ass' },
+    { file: nestedSub, relativePath: 'Show/Season 01/Subs/02.ass' },
+    { file: s2Ep1Srt, relativePath: 'Show/Season 02/01.srt' },
+  ];
+
+  const queue = buildSortedEpisodeQueue(videoEntries);
+  const paired = resolveCompanionSubtitlesForFolder(queue, subtitleEntries);
+
+  // Season 1 Ep 1 gets Season 1 ASS first then SRT, and NEVER gets Season 2 subtitles (even with same file size/mtime)
+  assert.deepEqual(
+    (paired.get(getLocalFileSidecarKey(s1Ep1, 'Show/Season 01/01.mkv')) ?? []).map((f) => f.name),
+    ['01.ass', '01.en.srt']
+  );
+
+  // Season 1 Ep 2 pairs with nested `Subs/02.ass`
+  assert.deepEqual(
+    (paired.get(getLocalFileSidecarKey(s1Ep2, 'Show/Season 01/02.mkv')) ?? []).map((f) => f.name),
+    ['02.ass']
+  );
+
+  // Season 2 Ep 1 gets only Season 2 SRT (no cross-contamination from Season 1 01.ass)
+  assert.deepEqual(
+    (paired.get(getLocalFileSidecarKey(s2Ep1, 'Show/Season 02/01.mkv')) ?? []).map((f) => f.name),
+    ['01.srt']
+  );
+
+  // Directory handle media scanner returns both video entries and companion subtitle entries
+  const mkFileHandle = (name: string, size: number) => ({
+    kind: 'file' as const,
+    name,
+    getFile: async () => mkFile(name, size),
+  });
+  const mkDirHandle = (name: string, children: unknown[]) => ({
+    kind: 'directory' as const,
+    name,
+    async *values() {
+      for (const c of children) yield c;
+    },
+  });
+
+  const root = mkDirHandle('Show', [
+    mkDirHandle('Season 01', [
+      mkFileHandle('01.mkv', 2000),
+      mkFileHandle('01.ass', 120),
+      mkDirHandle('Subs', [mkFileHandle('02.srt', 90)]),
+    ]),
+  ]);
+
+  const scanned = await readFolderMediaEntriesFromDirectoryHandle(
+    root as unknown as FileSystemDirectoryHandle
+  );
+  assert.deepEqual(
+    scanned.videoEntries.map((e) => e.relativePath),
+    ['Show/Season 01/01.mkv']
+  );
+  assert.deepEqual(
+    scanned.subtitleEntries.map((e) => e.relativePath),
+    ['Show/Season 01/01.ass', 'Show/Season 01/Subs/02.srt']
+  );
+});
+
+test('animeEpisodePosterLogic sanitizes URLs, parses AniList/AniZip/Jikan payloads, prevents OVA collisions, and merges metadata', async () => {
+  // URL sanitization upgrades http://, accepts https://, and rejects dangerous schemes
+  assert.equal(
+    sanitizeRemotePosterUrl('http://img1.ak.crunchyroll.com/thumb.jpg'),
+    'https://img1.ak.crunchyroll.com/thumb.jpg'
+  );
+  assert.equal(
+    sanitizeRemotePosterUrl('//s4.anilist.co/banner.jpg'),
+    'https://s4.anilist.co/banner.jpg'
+  );
+  assert.equal(sanitizeRemotePosterUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeRemotePosterUrl('data:text/html,<script>'), null);
+  assert.equal(sanitizeRemotePosterUrl(''), null);
+
+  // Streaming episode title parsing handles varied formats and shields Ep 1/Ep 14 from OVAs/recaps
+  assert.deepEqual(parseAniListStreamingEpisodeTitle("Episode 1 - The Journey's End"), {
+    episodeNumber: 1,
+    title: "The Journey's End",
+    isFractional: false,
+  });
+  assert.deepEqual(parseAniListStreamingEpisodeTitle('Ep. 12: Final Duel'), {
+    episodeNumber: 12,
+    title: 'Final Duel',
+    isFractional: false,
+  });
+  assert.deepEqual(parseAniListStreamingEpisodeTitle('S2 E03 - Northern Plateau'), {
+    episodeNumber: 3,
+    title: 'Northern Plateau',
+    isFractional: false,
+  });
+  assert.deepEqual(parseAniListStreamingEpisodeTitle('Episode 14.5 - Recap Special'), {
+    episodeNumber: null,
+    title: 'Recap Special',
+    isFractional: true,
+  });
+  assert.deepEqual(parseAniListStreamingEpisodeTitle('OVA 1 - Bonus Memory'), {
+    episodeNumber: null,
+    title: 'Bonus Memory',
+    isFractional: false,
+  });
+
+  // Candidate selection favors TV series & season alignment for Season 2+
+  const pickedS2 = pickBestAniListSearchCandidate(
+    [
+      { id: 1, format: 'MUSIC', title: { english: 'Frieren OP' }, streamingEpisodes: [] },
+      {
+        id: 2,
+        format: 'TV',
+        title: { english: 'Frieren: Beyond Journey’s End Season 2' },
+        streamingEpisodes: [{ title: 'Episode 1 - Next Stage', thumbnail: 'https://cdn.example/s2e1.jpg' }],
+      },
+    ],
+    2,
+    'Frieren Season 2'
+  );
+  assert.equal(pickedS2?.id, 2);
+
+  // Parse AniList Media + AniZip payloads and merge without losing Crunchyroll thumbs or AniZip gaps
+  const alMeta = parseAniListMediaEpisodeMetadata(
+    {
+      id: 154587,
+      idMal: 52991,
+      title: { english: 'Frieren: Beyond Journey’s End', romaji: 'Sousou no Frieren' },
+      bannerImage: 'https://s4.anilist.co/banner.jpg',
+      coverImage: { large: 'https://s4.anilist.co/cover.jpg' },
+      streamingEpisodes: [
+        {
+          title: "Episode 1 - The Journey's End",
+          thumbnail: 'http://img1.ak.crunchyroll.com/ep1.jpg',
+          site: 'Crunchyroll',
+        },
+        {
+          title: 'Episode 1.5 - Recap',
+          thumbnail: 'https://img1.ak.crunchyroll.com/recap.jpg',
+          site: 'Crunchyroll',
+        },
+      ],
+    },
+    'search:frieren',
+    1000
+  );
+  assert.ok(alMeta);
+  assert.equal(alMeta.episodesByNumber[1].url, 'https://img1.ak.crunchyroll.com/ep1.jpg');
+  assert.equal(alMeta.episodesByNumber[1].title, "The Journey's End");
+
+  const aniZipMeta = parseAniZipEpisodeMetadata(
+    {
+      mappings: { anilist_id: 154587, mal_id: 52991 },
+      episodes: {
+        S1: { seasonNumber: 0, episodeNumber: 1, image: 'https://artworks.thetvdb.com/sp1.jpg' },
+        '1': {
+          seasonNumber: 1,
+          episodeNumber: 1,
+          image: 'https://artworks.thetvdb.com/ep1.jpg',
+          title: { en: 'TVDB Alt Ep 1' },
+        },
+        '2': {
+          seasonNumber: 1,
+          episodeNumber: 2,
+          image: 'https://artworks.thetvdb.com/ep2.jpg',
+          title: { en: "It Didn't Have to Be Magic..." },
+        },
+      },
+    },
+    'search:frieren',
+    1200
+  );
+  assert.ok(aniZipMeta);
+  assert.equal(aniZipMeta.episodesByNumber[1].url, 'https://artworks.thetvdb.com/ep1.jpg');
+  assert.equal(aniZipMeta.episodesByNumber[2].url, 'https://artworks.thetvdb.com/ep2.jpg');
+
+  const merged = mergeSeriesEpisodeMetadata(alMeta, aniZipMeta);
+  assert.ok(merged);
+  assert.equal(merged.episodesByNumber[1].url, 'https://img1.ak.crunchyroll.com/ep1.jpg');
+  assert.equal(merged.episodesByNumber[2].url, 'https://artworks.thetvdb.com/ep2.jpg');
+
+  const jikanMeta = parseJikanEpisodeVideosMetadata(
+    {
+      data: [
+        {
+          mal_id: 3,
+          title: 'Killing Magic',
+          images: { jpg: { image_url: 'https://cdn.myanimelist.net/ep3.jpg' } },
+        },
+      ],
+    },
+    'mal:52991',
+    52991,
+    1300
+  );
+  assert.equal(jikanMeta?.episodesByNumber[3].url, 'https://cdn.myanimelist.net/ep3.jpg');
+
+  // Show title extraction works for nested bare filenames & rejects generic placeholders
+  const mkFile = (name: string) => new File(['video'], name, { type: 'video/mp4' });
+  const nestedQueue = buildSortedEpisodeQueue([
+    { file: mkFile('01.mkv'), relativePath: 'Frieren/Season 01/01.mkv' },
+    { file: mkFile('02.mkv'), relativePath: 'Frieren/Season 01/02.mkv' },
+    { file: mkFile('01.mkv'), relativePath: 'Frieren/Season 02/01.mkv' },
+    { file: mkFile('OVA 01.mkv'), relativePath: 'Frieren/Specials/OVA 01.mkv' },
+  ]);
+  const grouped = groupEpisodesBySeason(nestedQueue);
+  assert.equal(extractShowTitleFromEpisodeGroup(grouped.groups[0]), 'Frieren');
+
+  const genericQueue = buildSortedEpisodeQueue([
+    { file: mkFile('recording.mp4'), relativePath: 'recording.mp4' },
+  ]);
+  assert.equal(extractShowTitleFromEpisodeGroup(groupEpisodesBySeason(genericQueue).groups[0]), null);
+
+  // Query spec isolates trackingByFile IDs to the season group they belong to
+  const s1Ep1 = { ...grouped.groups[0].items[0].item, fileId: 'fid-s1e1' };
+  const s1GroupWithId = {
+    ...grouped.groups[0],
+    items: [{ item: s1Ep1, queueIndex: 0 }, ...grouped.groups[0].items.slice(1)],
+  };
+  const trackingMap = {
+    'fid-s1e1': {
+      fileId: 'fid-s1e1',
+      match: {
+        title: 'Frieren: Beyond Journey’s End',
+        anilistId: 154587,
+        malId: 52991,
+        episode: 1,
+        season: 1,
+        confirmedAt: 1000,
+        source: 'manual' as const,
+      },
+      markedWatching: true,
+      endPromptHandled: false,
+      watchedConfirmed: false,
+      providerResults: {},
+    },
+  };
+  const specS1 = resolveGroupMetadataQuerySpec(s1GroupWithId, 'Frieren', trackingMap);
+  const specS2 = resolveGroupMetadataQuerySpec(grouped.groups[1], 'Frieren', trackingMap);
+  assert.equal(specS1?.anilistId, 154587);
+  assert.equal(specS2?.anilistId, undefined);
+  assert.equal(specS2?.searchTitle, 'Frieren Season 2');
+
+  // Special episode OVA 01 never steals Episode 1 main series thumbnail; falls back to series banner
+  const resolvedEp1 = resolveMetadataPosterForEpisode(s1Ep1, merged);
+  const resolvedOva1 = resolveMetadataPosterForEpisode(grouped.groups[2].items[0].item, merged);
+  assert.equal(resolvedEp1?.kind, 'episode');
+  assert.equal(resolvedEp1?.url, 'https://img1.ak.crunchyroll.com/ep1.jpg');
+  assert.equal(resolvedOva1?.kind, 'series');
+  assert.equal(resolvedOva1?.url, 'https://s4.anilist.co/banner.jpg');
+
+  // Failed URLs are skipped cleanly and priority respects episode > saved > sampled > series
+  const failed = new Set<string>(['https://img1.ak.crunchyroll.com/ep1.jpg']);
+  const afterFail = resolveMetadataPosterForEpisode(s1Ep1, merged, failed);
+  assert.equal(afterFail?.url, 'https://s4.anilist.co/banner.jpg');
+  assert.equal(
+    resolveEpisodePosterUrl(
+      s1Ep1,
+      { 'fid-s1e1': { fileId: 'fid-s1e1', fileName: '01.mkv', fileSize: 5, positionSec: 5, durationSec: 100, updatedAt: 1, thumbnailDataUrl: 'data:image/jpeg;base64,SAVED' } },
+      {},
+      resolvedEp1
+    ),
+    'https://img1.ak.crunchyroll.com/ep1.jpg'
+  );
+  assert.equal(
+    resolveEpisodePosterUrl(
+      s1Ep1,
+      { 'fid-s1e1': { fileId: 'fid-s1e1', fileName: '01.mkv', fileSize: 5, positionSec: 5, durationSec: 100, updatedAt: 1, thumbnailDataUrl: 'data:image/jpeg;base64,SAVED' } },
+      {},
+      afterFail
+    ),
+    'data:image/jpeg;base64,SAVED'
+  );
+
+  // Format card display & search filter leverage official metadata episode titles
+  const formattedBare = formatEpisodeCardDisplay(
+    grouped.groups[0].items[0],
+    0,
+    true,
+    "The Journey's End"
+  );
+  assert.equal(formattedBare.title, "The Journey's End");
+  const filteredByMeta = filterEpisodeGroupsByQuery(grouped.groups, 'journey', {
+    metadataTitlesByEpisodeId: { [s1Ep1.id]: "The Journey's End" },
+  });
+  assert.equal(filteredByMeta.length, 1);
+  assert.equal(filteredByMeta[0].items[0].item.id, s1Ep1.id);
+
+  // AnimeEpisodePosterFetcher deduplicates concurrent lookups, merges AniList + AniZip, and handles 502 gracefully
+  let calls = 0;
+  const fetcher = new AnimeEpisodePosterFetcher({
+    useStorage: false,
+    fetchFn: async (input) => {
+      calls += 1;
+      const url = String(input);
+      if (url.includes('graphql.anilist.co')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              Page: {
+                media: [
+                  {
+                    id: 154587,
+                    idMal: 52991,
+                    format: 'TV',
+                    title: { english: 'Frieren' },
+                    bannerImage: 'https://s4.anilist.co/banner.jpg',
+                    streamingEpisodes: [],
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.ani.zip')) {
+        return new Response(
+          JSON.stringify({
+            mappings: { anilist_id: 154587, mal_id: 52991 },
+            episodes: {
+              '1': {
+                seasonNumber: 1,
+                episodeNumber: 1,
+                image: 'https://artworks.thetvdb.com/ep1.jpg',
+                title: { en: "The Journey's End" },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Bad Gateway', { status: 502 });
+    },
+  });
+
+  const querySpec = {
+    groupKey: 'season:1',
+    cacheKey: 'search:frieren',
+    searchTitle: 'Frieren',
+    seasonNumber: 1,
+    isSpecials: false,
+  };
+  const [resA, resB] = await Promise.all([
+    fetcher.fetchSeriesMetadata(querySpec),
+    fetcher.fetchSeriesMetadata(querySpec),
+  ]);
+  assert.equal(resA?.episodesByNumber[1].url, 'https://artworks.thetvdb.com/ep1.jpg');
+  assert.equal(resB?.episodesByNumber[1].title, "The Journey's End");
+  assert.equal(calls, 2); // 1 AniList + 1 AniZip shared across both concurrent callers
+});
+
+test('storage loaders, thumbnail pruner, and episode poster resolver survive malformed persisted state', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const mockStore = new Map<string, string>([
+    [
+      'hp_prefs_v1',
+      JSON.stringify({
+        audio: null,
+        subtitles: null,
+        video: { color: null, anime4kMode: 'INVALID', episodesViewMode: 'grid' },
+        gestures: null,
+        shortcuts: 'corrupt',
+        schoolMode: null,
+      }),
+    ],
+    [
+      'hp_files_v1',
+      JSON.stringify({
+        resume: {
+          badNull: null,
+          missingName: { fileId: 'x' },
+          valid: { fileId: 'f1', fileName: 'Show - 01.mkv', positionSec: 42, durationSec: 1200, updatedAt: 10 },
+        },
+        subtitleOffsetsMs: { bad: 'nope', good: 150 },
+        tracking: { broken: null, missingMatch: { fileId: 'f1' } },
+        bookmarks: { f1: [null, { id: 'b1', fileId: 'f1', timeSec: 12, label: 'OP' }] },
+        lastConfirmedAnime: {},
+      }),
+    ],
+    ['hp_providers_v1', JSON.stringify({ anilist: null, mal: { enabled: true } })],
+    [
+      'hp_recent_folders_v1',
+      JSON.stringify([null, {}, { id: 'folder-1', label: 'Frieren', fileCount: 12 }]),
+    ],
+  ]);
+
+  try {
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => mockStore.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mockStore.set(k, v);
+        },
+      },
+    };
+
+    const prefs = loadPreferences();
+    assert.equal(prefs.video.anime4kMode, 'off');
+    assert.equal(prefs.video.episodesViewMode, 'grid');
+    assert.ok(Array.isArray(prefs.audio.eq.bands));
+
+    const fileStore = loadPerFileStore();
+    assert.deepEqual(Object.keys(fileStore.resume), ['valid']);
+    assert.deepEqual(fileStore.subtitleOffsetsMs, { good: 150 });
+    assert.deepEqual(fileStore.tracking, {});
+    assert.equal(fileStore.lastConfirmedAnime, null);
+    assert.equal(fileStore.bookmarks.f1?.length, 1);
+
+    assert.equal(savePerFileStore(fileStore), true);
+
+    const providers = loadProviders();
+    assert.equal(providers.anilist.enabled, false);
+    assert.equal(providers.mal.enabled, true);
+
+    const folders = loadRecentFolders();
+    assert.equal(folders.length, 1);
+    assert.equal(folders[0].id, 'folder-1');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+
+  // pruneResumeThumbnails safely drops null entries
+  const prunedWithNull = pruneResumeThumbnails(
+    {
+      bad: null as unknown as ResumeRecord,
+      ok: {
+        fileId: 'ok',
+        fileName: 'ok.mp4',
+        fileSize: 10,
+        positionSec: 5,
+        durationSec: 100,
+        updatedAt: 50,
+      },
+    },
+    5
+  );
+  assert.deepEqual(Object.keys(prunedWithNull), ['ok']);
+
+  // resolveGroupMetadataQuerySpec safely ignores malformed tracking records missing .match
+  const spec = resolveGroupMetadataQuerySpec(
+    {
+      key: 'season:1',
+      seasonNumber: 1,
+      isSpecials: false,
+      items: [
+        {
+          queueIndex: 0,
+          item: {
+            id: 'ep1',
+            fileId: 'fid-1',
+            file: new File([], 'Frieren - 01.mkv'),
+            fileName: 'Frieren - 01.mkv',
+            relativePath: 'Frieren - 01.mkv',
+            fileSize: 0,
+            displayLabel: 'Frieren — Ep 1',
+            episodeBadge: 'Ep 1',
+            season: 1,
+            seasonLabel: null,
+            episode: 1,
+            isSpecial: false,
+            confidentOrder: true,
+          },
+        },
+      ],
+    },
+    'Frieren',
+    { 'fid-1': { fileId: 'fid-1' } as unknown as FileTrackingRecord }
+  );
+  assert.equal(spec?.searchTitle, 'Frieren');
+});
 
 

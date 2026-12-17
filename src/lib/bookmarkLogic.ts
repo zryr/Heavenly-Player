@@ -14,6 +14,63 @@ export function sortBookmarksChronologically(bookmarks: VideoBookmark[]): VideoB
   return [...bookmarks].sort((a, b) => a.timeSec - b.timeSec || a.createdAt - b.createdAt);
 }
 
+export interface BookmarkStepResult {
+  bookmark: VideoBookmark;
+  index: number;
+  total: number;
+}
+
+/**
+ * Finds the bookmark closest to `currentTimeSec` within `toleranceSec` (defaults to 1.25s),
+ * or returns `null` when no bookmark is near the current playhead.
+ */
+export function findActiveBookmarkId(
+  bookmarks: VideoBookmark[],
+  currentTimeSec: number,
+  toleranceSec = 1.25
+): string | null {
+  if (!bookmarks.length || !Number.isFinite(currentTimeSec)) return null;
+  let bestId: string | null = null;
+  let bestDist = toleranceSec;
+  for (const bm of bookmarks) {
+    const dist = Math.abs(bm.timeSec - currentTimeSec);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      bestId = bm.id;
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Resolves the target bookmark when stepping backward or forward from `currentTimeSec`.
+ * - `next`: first bookmark strictly after `currentTimeSec + 0.35s`.
+ * - `prev`: last bookmark strictly before `currentTimeSec - 0.85s` so repeated backward
+ *   steps advance past the bookmark currently under the playhead instead of stalling.
+ */
+export function resolveBookmarkStepTarget(
+  bookmarks: VideoBookmark[],
+  currentTimeSec: number,
+  direction: 'prev' | 'next'
+): BookmarkStepResult | null {
+  if (!bookmarks.length || !Number.isFinite(currentTimeSec)) return null;
+  const sorted = sortBookmarksChronologically(bookmarks);
+  const safeTime = Math.max(0, currentTimeSec);
+
+  if (direction === 'next') {
+    const idx = sorted.findIndex((bm) => bm.timeSec > safeTime + 0.35);
+    if (idx < 0) return null;
+    return { bookmark: sorted[idx], index: idx, total: sorted.length };
+  }
+
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    if (sorted[i].timeSec < safeTime - 0.85) {
+      return { bookmark: sorted[i], index: i, total: sorted.length };
+    }
+  }
+  return null;
+}
+
 /**
  * Normalizes a comma/whitespace/hash-separated tag string or tag array into a clean,
  * deduplicated list of lowercase tags (e.g. "#Sakuga, Fight Scene, sakuga" -> ["sakuga", "fight-scene"]).

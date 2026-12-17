@@ -28,6 +28,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
   { id: 'toggleFps', label: 'Toggle FPS overlay', category: 'Tracks & Video', defaultKey: 'Shift+KeyF' },
   { id: 'toggleTranscript', label: 'Toggle Subtitle Transcript', category: 'Tracks & Video', defaultKey: 'KeyT' },
   { id: 'addBookmark', label: 'Bookmark current timestamp', category: 'Navigation', defaultKey: 'KeyB' },
+  { id: 'prevBookmark', label: 'Previous bookmark', category: 'Navigation', defaultKey: 'Shift+BracketLeft' },
+  { id: 'nextBookmark', label: 'Next bookmark', category: 'Navigation', defaultKey: 'Shift+BracketRight' },
   { id: 'goToTime', label: 'Jump to exact timestamp', category: 'Navigation', defaultKey: 'KeyG' },
   { id: 'frameStepBack', label: 'Frame step back', category: 'Navigation', defaultKey: 'Comma', allowRepeat: true },
   { id: 'frameStepForward', label: 'Frame step forward', category: 'Navigation', defaultKey: 'Period', allowRepeat: true },

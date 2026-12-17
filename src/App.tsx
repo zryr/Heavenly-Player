@@ -89,6 +89,7 @@ import {
   getAllBookmarksFlattened,
   mergeImportedBookmarksForFile,
   renameBookmarkInMap,
+  resolveBookmarkStepTarget,
   updateBookmarkInMap,
   upsertBookmarkForFile,
 } from './lib/bookmarkLogic';
@@ -136,6 +137,7 @@ import {
   type SleepTimerState,
 } from './lib/sleepTimerLogic';
 import {
+  computeMiniPlayerKeyboardSeekTime,
   computeMiniPlayerProgressPct,
   computeMiniPlayerSeekTime,
   formatSplitEnhancementSummary,
@@ -166,9 +168,11 @@ import {
   getLocalFileSidecarKey,
   groupEpisodesBySeason,
   inferFolderLabel,
+  isExternalSubtitleFilename,
   matchReimportedFileConservatively,
   removeEpisodeFromQueue,
   resolveCompanionSubtitlesForDrop,
+  resolveCompanionSubtitlesForFolder,
   type RawFolderFileEntry,
 } from './lib/folderLogic';
 import {
@@ -177,7 +181,7 @@ import {
   ensureDirectoryReadPermission,
   loadDirectoryHandle,
   pickLocalDirectory,
-  readPlayableFilesFromDirectoryHandle,
+  readFolderMediaEntriesFromDirectoryHandle,
   saveDirectoryHandle,
   supportsDirectoryPicker,
 } from './lib/folderStore';
@@ -250,6 +254,7 @@ import {
   mergeResumeRecordMaps,
   removeProgressRecordFromMap,
   shouldPersistProgressUpdate,
+  toggleEpisodeWatchedRecord,
 } from './lib/progressSyncLogic';
 import {
   buildProfileBackupFilename,
@@ -1367,6 +1372,7 @@ export default function App() {
         episodeIndex?: number;
         fileHandle?: FileSystemFileHandle;
         companionSubtitles?: File[];
+        relativePath?: string;
       }
     ) => {
       cancelActiveGesture();
@@ -1426,7 +1432,9 @@ export default function App() {
       const companionSubs =
         options?.companionSubtitles && options.companionSubtitles.length > 0
           ? options.companionSubtitles
-          : sidecarSubtitlesRef.current.get(getLocalFileSidecarKey(file));
+          : (options?.relativePath
+              ? sidecarSubtitlesRef.current.get(getLocalFileSidecarKey(file, options.relativePath))
+              : undefined) ?? sidecarSubtitlesRef.current.get(getLocalFileSidecarKey(file));
       const snapAfterOpen = controllerRef.current?.getSnapshot();
       if (
         companionSubs &&
@@ -1450,13 +1458,22 @@ export default function App() {
       sourceKind: RecentFolderRecord['sourceKind'],
       explicitLabel?: string,
       dirHandle?: FileSystemDirectoryHandle,
-      reconnectTarget?: RecentFolderRecord | null
+      reconnectTarget?: RecentFolderRecord | null,
+      explicitSubtitleEntries: RawFolderFileEntry[] = []
     ) => {
       const sorted = buildSortedEpisodeQueue(entries);
       if (sorted.length === 0) {
         setHomeFolderNotice('No playable video files (.mkv, .mp4, .webm, .mov) were found in that selection.');
         return;
       }
+
+      const inlineSubtitles = entries.filter((entry) =>
+        isExternalSubtitleFilename(entry.file.name)
+      );
+      const allSubtitleEntries =
+        explicitSubtitleEntries.length > 0 || inlineSubtitles.length > 0
+          ? [...explicitSubtitleEntries, ...inlineSubtitles]
+          : [];
 
       // Compute file fingerprints for conservative matching & resume progress bars (bounded for responsiveness)
       const enriched: EpisodeQueueItem[] = await Promise.all(
@@ -1545,6 +1562,8 @@ export default function App() {
       };
 
       setRecentFolders((prev) => [record, ...prev.filter((f) => f.id !== folderId)].slice(0, 12));
+      const companionMap = resolveCompanionSubtitlesForFolder(enriched, allSubtitleEntries);
+      sidecarSubtitlesRef.current = companionMap;
       setEpisodeQueue(enriched);
       setIsTemporaryPlaylist(false);
       setActiveFolderId(folderId);
@@ -1556,6 +1575,10 @@ export default function App() {
         keepQueue: true,
         episodeIndex: startIdx,
         fileHandle: enriched[startIdx].fileHandle,
+        relativePath: enriched[startIdx].relativePath,
+        companionSubtitles: companionMap.get(
+          getLocalFileSidecarKey(enriched[startIdx].file, enriched[startIdx].relativePath)
+        ),
       });
       const seasonSummary = groupEpisodesBySeason(enriched);
       if (matchNote) {
@@ -1609,6 +1632,34 @@ export default function App() {
     announce('Cleared temporary playlist');
   }, [announce]);
 
+  const handleToggleEpisodeWatched = useCallback(
+    (episode: EpisodeQueueItem) => {
+      if (!episode.fileId) return;
+      const existing = fileStoreRef.current.resume[episode.fileId];
+      const { nextRecord, markedWatched } = toggleEpisodeWatchedRecord(existing, {
+        fileId: episode.fileId,
+        fileName: episode.fileName,
+        fileSize: episode.fileSize,
+      });
+      setFileStore((prev) => ({
+        ...prev,
+        resume: {
+          ...prev.resume,
+          [episode.fileId!]: nextRecord,
+        },
+      }));
+      lastSyncedProgressRef.current[episode.fileId] = nextRecord;
+      putProgressRecord(nextRecord).catch(() => {});
+      broadcastProgressUpsert(nextRecord);
+      announce(
+        markedWatched
+          ? `Marked ${episode.displayLabel} as watched`
+          : `Marked ${episode.displayLabel} as unwatched`
+      );
+    },
+    [announce]
+  );
+
   const handleSelectEpisode = useCallback(
     async (index: number) => {
       const ep = episodeQueue[index];
@@ -1632,6 +1683,7 @@ export default function App() {
         keepQueue: true,
         episodeIndex: index,
         fileHandle: ep.fileHandle,
+        relativePath: ep.relativePath,
       });
     },
     [episodeQueue, activeFolderId, handleOpenFile]
@@ -1648,7 +1700,8 @@ export default function App() {
           'handle',
           picked.handle.name,
           picked.handle,
-          pendingReconnectFolderRef.current
+          pendingReconnectFolderRef.current,
+          picked.subtitleEntries
         );
         return;
       } catch {
@@ -1671,9 +1724,17 @@ export default function App() {
         if (handle) {
           const perm = await ensureDirectoryReadPermission(handle, true);
           if (perm === 'granted') {
-            const entries = await readPlayableFilesFromDirectoryHandle(handle);
-            if (entries.length > 0) {
-              await ingestEpisodeEntries(entries, 'handle', handle.name, handle, folder);
+            const { videoEntries, subtitleEntries } =
+              await readFolderMediaEntriesFromDirectoryHandle(handle);
+            if (videoEntries.length > 0) {
+              await ingestEpisodeEntries(
+                videoEntries,
+                'handle',
+                handle.name,
+                handle,
+                folder,
+                subtitleEntries
+              );
               return;
             }
           }
@@ -2244,8 +2305,10 @@ export default function App() {
   }, [session?.status, upNextState]);
 
   // Tick Up Next 5-second countdown and advance cleanly when it reaches zero
+  // (pauses automatically while user has an interactive menu/popover open so episodes never switch mid-action)
   useEffect(() => {
     if (!upNextState) return;
+    if (activeMenu && activeMenu !== 'gototime') return;
     if (upNextState.secondsRemaining <= 0) {
       const targetIdx = upNextState.nextIndex;
       setUpNextState(null);
@@ -2258,7 +2321,7 @@ export default function App() {
       );
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [upNextState, handleSelectEpisode]);
+  }, [upNextState, activeMenu, handleSelectEpisode]);
 
   useEffect(() => {
     return () => {
@@ -2839,7 +2902,8 @@ export default function App() {
             'input',
             res.rootDirectoryName ?? undefined,
             undefined,
-            null
+            null,
+            res.directorySubtitleEntries
           ).catch(() => {});
         } else if (res.looseFiles.length > 0) {
           handleDropFiles(res.looseFiles, false).catch(() => {});
@@ -3811,6 +3875,54 @@ export default function App() {
           handleAddBookmark();
           flashShortcutOverlay(action, binding, `Saved at ${formatTime(snap.currentTime)}`);
           break;
+        case 'prevBookmark': {
+          const fileBookmarks = snap.fileId ? fileStoreRef.current.bookmarks[snap.fileId] ?? [] : [];
+          const step = resolveBookmarkStepTarget(fileBookmarks, snap.currentTime, 'prev');
+          if (!step) {
+            const msg = fileBookmarks.length === 0 ? 'No bookmarks' : 'First bookmark';
+            if (!showShortcutHud) flashHud('bookmark', msg);
+            flashShortcutOverlay(action, binding, msg);
+            break;
+          }
+          ctrl.seek(step.bookmark.timeSec).catch(() => {});
+          bumpActivity();
+          if (!showShortcutHud) flashHud('bookmark', step.bookmark.label);
+          flashShortcutOverlay(
+            action,
+            binding,
+            `${formatTime(step.bookmark.timeSec)} · ${step.bookmark.label}`
+          );
+          announce(
+            `Bookmark ${step.index + 1} of ${step.total}: ${step.bookmark.label} at ${formatTime(
+              step.bookmark.timeSec
+            )}`
+          );
+          break;
+        }
+        case 'nextBookmark': {
+          const fileBookmarks = snap.fileId ? fileStoreRef.current.bookmarks[snap.fileId] ?? [] : [];
+          const step = resolveBookmarkStepTarget(fileBookmarks, snap.currentTime, 'next');
+          if (!step) {
+            const msg = fileBookmarks.length === 0 ? 'No bookmarks' : 'Last bookmark';
+            if (!showShortcutHud) flashHud('bookmark', msg);
+            flashShortcutOverlay(action, binding, msg);
+            break;
+          }
+          ctrl.seek(step.bookmark.timeSec).catch(() => {});
+          bumpActivity();
+          if (!showShortcutHud) flashHud('bookmark', step.bookmark.label);
+          flashShortcutOverlay(
+            action,
+            binding,
+            `${formatTime(step.bookmark.timeSec)} · ${step.bookmark.label}`
+          );
+          announce(
+            `Bookmark ${step.index + 1} of ${step.total}: ${step.bookmark.label} at ${formatTime(
+              step.bookmark.timeSec
+            )}`
+          );
+          break;
+        }
         case 'goToTime': {
           const willOpen = activeMenu !== 'gototime';
           setActiveMenu((m) => (m === 'gototime' ? null : 'gototime'));
@@ -4363,20 +4475,17 @@ export default function App() {
 
       {/* Primary Column */}
       <div className="relative flex-1 min-w-0 h-full flex flex-col">
-        {/* Home / Idle View (glides smoothly in and out behind floating In-Page Mini-Player!) */}
+        {/* Home / Idle View (glides smoothly in and out behind floating In-Page Mini-Player & entering video stage without taking flex height during exit) */}
         <AnimatePresence initial={false}>
           {(isIdle || isMiniPlayer) && (
             <motion.div
               key="idle-backdrop-surface"
+              data-testid="idle-backdrop-surface"
               initial={idleBackdropMotion.initial}
               animate={idleBackdropMotion.animate}
               exit={idleBackdropMotion.exit}
               transition={idleBackdropMotion.transition}
-              className={
-                isIdle
-                  ? 'flex-1 min-h-0 flex flex-col'
-                  : 'absolute inset-0 z-0 flex flex-col'
-              }
+              className="absolute inset-0 z-0 flex flex-col"
             >
               <IdleStage
                 isDragOver={isDragOver}
@@ -4397,11 +4506,18 @@ export default function App() {
                   setDragFileCount(0);
                   handleDropFiles(files, false).catch(() => {});
                 }}
-                onDropFolderEntries={(entries, rootName) => {
+                onDropFolderEntries={(entries, rootName, subtitleEntries) => {
                   dragDepthRef.current = 0;
                   setIsDragOver(false);
                   setDragFileCount(0);
-                  ingestEpisodeEntries(entries, 'input', rootName, undefined, null).catch(() => {});
+                  ingestEpisodeEntries(
+                    entries,
+                    'input',
+                    rootName,
+                    undefined,
+                    null,
+                    subtitleEntries
+                  ).catch(() => {});
                 }}
                 onOpenMediaLink={(raw, fileIndex) => {
                   handleOpenMediaLink(raw, undefined, fileIndex ?? 0);
@@ -4529,7 +4645,7 @@ export default function App() {
           onDoubleClick={(e) => {
             if (!isMiniPlayer) return;
             const targetEl = e.target as HTMLElement | null;
-            if (targetEl?.closest('button')) return;
+            if (targetEl?.closest('button, [role="slider"]')) return;
             setMiniPlayerHovered(false);
             setMiniPlayerFocused(false);
             setIsMiniPlayer(false);
@@ -4715,7 +4831,7 @@ export default function App() {
                   }
                   onPointerDownCapture={(e) => {
                     const targetEl = e.target as HTMLElement | null;
-                    if (targetEl?.closest('button')) {
+                    if (targetEl?.closest('button, [role="slider"]')) {
                       e.stopPropagation();
                     }
                   }}
@@ -4728,7 +4844,7 @@ export default function App() {
                   onClick={(e) => {
                     if (suppressMiniClickRef.current) return;
                     const targetEl = e.target as HTMLElement | null;
-                    if (targetEl?.closest('button')) return;
+                    if (targetEl?.closest('button, [role="slider"]')) return;
                     setMiniPlayerHovered((v) => !v);
                   }}
                   onFocusCapture={() => setMiniPlayerFocused(true)}
@@ -4847,11 +4963,16 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Always-visible hairline live progress bar; expands cleanly for click-to-seek on hover */}
-                <button
-                  type="button"
+                {/* Always-visible hairline live progress bar; expands cleanly for click or keyboard slider seeking */}
+                <div
+                  role="slider"
+                  tabIndex={session.duration > 0 ? 0 : -1}
                   data-testid="mini-player-seekbar"
                   aria-label="Seek in mini-player"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(Math.max(0, session.duration))}
+                  aria-valuenow={Math.round(Math.max(0, session.currentTime))}
+                  aria-valuetext={`${formatTime(session.currentTime)} of ${formatTime(session.duration)}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -4863,7 +4984,20 @@ export default function App() {
                     );
                     controllerRef.current?.seek(targetSec).catch(() => {});
                   }}
-                  className={`relative w-full bg-[#BAE6FD]/18 transition-[height] duration-150 cursor-pointer block focus-visible:!outline-none ${
+                  onKeyDown={(e) => {
+                    const snap = controllerRef.current?.getSnapshot();
+                    const targetSec = computeMiniPlayerKeyboardSeekTime({
+                      currentTime: snap?.currentTime ?? session.currentTime,
+                      duration: snap?.duration ?? session.duration,
+                      key: e.key,
+                      shiftKey: e.shiftKey,
+                    });
+                    if (targetSec === null) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    controllerRef.current?.seek(targetSec).catch(() => {});
+                  }}
+                  className={`relative w-full bg-[#BAE6FD]/18 hover:bg-[#BAE6FD]/26 transition-[height,background-color] duration-150 cursor-pointer block focus-visible:!outline-none focus-visible:h-2.5 focus-visible:bg-[#BAE6FD]/28 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#BAE6FD] ${
                     miniControlsVisible ? 'h-2' : 'h-[3px]'
                   }`}
                 >
@@ -4872,7 +5006,7 @@ export default function App() {
                     style={{ width: `${miniProgressPct.toFixed(2)}%` }}
                     className="block h-full bg-[#38BDF8] transition-[width] duration-100"
                   />
-                </button>
+                </div>
                 </motion.div>
               );
             })()}
@@ -5399,9 +5533,14 @@ export default function App() {
               resumeRecord={
                 upNextState?.item.fileId ? fileStore.resume[upNextState.item.fileId] : undefined
               }
+              trackingRecord={
+                upNextState?.item.fileId ? fileStore.tracking[upNextState.item.fileId] : null
+              }
+              folderLabel={activeFolderLabel}
               secondsRemaining={upNextState?.secondsRemaining ?? 0}
               totalSeconds={upNextState?.totalSeconds ?? 5}
               controlsVisible={effectiveControlsVisible}
+              suppressed={Boolean(activeMenu && activeMenu !== 'gototime')}
               onPlayNow={() => {
                 if (!upNextState) return;
                 const idx = upNextState.nextIndex;
@@ -5443,7 +5582,7 @@ export default function App() {
 
           {/* Bottom Transport Overlay */}
           {!isMiniPlayer && (
-            <div className="pointer-events-none absolute bottom-0 inset-x-0 z-25">
+            <div className="pointer-events-none absolute bottom-0 inset-x-0 z-35">
               <TransportBar
                 visible={effectiveControlsVisible}
                 suppressed={
@@ -5596,12 +5735,14 @@ export default function App() {
           episodes={episodeQueue}
           currentIndex={currentEpisodeIndex}
           resumeMap={fileStore.resume}
+          trackingByFile={fileStore.tracking}
           viewMode={prefs.video.episodesViewMode}
           onViewModeChange={handleEpisodesViewModeChange}
           onSelectEpisode={(idx) => {
             setActiveMenu(null);
             handleSelectEpisode(idx);
           }}
+          onToggleEpisodeWatched={handleToggleEpisodeWatched}
           onOpenAnotherFolder={() => {
             setActiveMenu(null);
             handleOpenFolderClick();
@@ -5884,6 +6025,7 @@ export default function App() {
             handleJumpToBookmark(sec);
             setActiveMenu(null);
           }}
+          onSeekBookmarkInMenu={handleJumpToBookmark}
           onRenameBookmark={(bookmarkId, nextLabel) => {
             if (session?.fileId) {
               handleRenameBookmark(session.fileId, bookmarkId, nextLabel);

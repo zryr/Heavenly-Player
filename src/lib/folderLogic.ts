@@ -726,10 +726,15 @@ function getSubtitleFormatRank(fileName: string): number {
 }
 
 /**
- * Builds a stable lookup key for pairing local File objects with dropped companion sidecar subtitles.
+ * Builds a stable lookup key for pairing local File objects with companion sidecar subtitles.
+ * When `relativePath` is supplied (folder imports), scopes the key by folder path so
+ * identically sized/modified filenames in different season folders never collide.
  */
-export function getLocalFileSidecarKey(file: File): string {
-  return `${file.name}::${file.size}::${file.lastModified}`;
+export function getLocalFileSidecarKey(file: File, relativePath?: string): string {
+  const baseKey = `${file.name}::${file.size}::${file.lastModified}`;
+  if (!relativePath) return baseKey;
+  const normalizedPath = relativePath.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  return `${normalizedPath}::${baseKey}`;
 }
 
 /**
@@ -825,6 +830,92 @@ export function resolveCompanionSubtitlesForDrop(
     const matched = matchSidecarSubtitlesForVideo(item.fileName, validSubs);
     if (matched.length > 0) {
       result.set(getLocalFileSidecarKey(item.file), matched);
+    }
+  }
+
+  return result;
+}
+
+function getNormalizedDirectoryPath(relativePath: string): string {
+  const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const lastSlash = normalized.lastIndexOf('/');
+  return lastSlash >= 0 ? normalized.slice(0, lastSlash).toLowerCase() : '';
+}
+
+function isNestedSubtitleFolder(videoDir: string, subDir: string): boolean {
+  if (!subDir) return false;
+  const rel = videoDir
+    ? subDir.startsWith(`${videoDir}/`)
+      ? subDir.slice(videoDir.length + 1)
+      : ''
+    : subDir;
+  if (!rel || rel.includes('/')) return false;
+  return /^(?:subs?|subtitles?|captions?|cc)$/i.test(rel);
+}
+
+/**
+ * Pairs folder-imported `.ass` / `.ssa` / `.srt` / `.vtt` subtitle files with matching
+ * `EpisodeQueueItem` entries while respecting season/directory boundaries so identically
+ * numbered files (e.g. `Season 01/01.ass` vs `Season 02/01.mp4`) never cross-contaminate.
+ */
+export function resolveCompanionSubtitlesForFolder(
+  videoItems: EpisodeQueueItem[],
+  subtitleEntries: RawFolderFileEntry[]
+): Map<string, File[]> {
+  const result = new Map<string, File[]>();
+  const validSubs = subtitleEntries.filter((entry) => isExternalSubtitleFilename(entry.file.name));
+  if (videoItems.length === 0 || validSubs.length === 0) return result;
+
+  // Detect any direct child `Subs/` / `Subtitles/` directory under shared root
+  const subsByDir = new Map<string, File[]>();
+  for (const entry of validSubs) {
+    const dir = getNormalizedDirectoryPath(entry.relativePath || entry.file.name);
+    const list = subsByDir.get(dir) ?? [];
+    list.push(entry.file);
+    subsByDir.set(dir, list);
+  }
+
+  for (const item of videoItems) {
+    const videoDir = getNormalizedDirectoryPath(item.relativePath || item.fileName);
+    const candidateFiles: File[] = [];
+
+    // 1. Same directory + immediate `Subs` / `Subtitles` child folder(s)
+    for (const [subDir, files] of subsByDir.entries()) {
+      if (subDir === videoDir || isNestedSubtitleFolder(videoDir, subDir)) {
+        candidateFiles.push(...files);
+      }
+    }
+
+    let matched = matchSidecarSubtitlesForVideo(item.fileName, candidateFiles);
+
+    // 2. If none in local folder, allow top-level/root `Subs/` folder match only when
+    // stem match is exact or episode+season match is unambiguous
+    if (matched.length === 0 && videoDir) {
+      const rootSubs: File[] = [];
+      for (const [subDir, files] of subsByDir.entries()) {
+        if (subDir !== videoDir && /^(?:[^/]+\/)?(?:subs?|subtitles?)$/i.test(subDir)) {
+          rootSubs.push(...files);
+        }
+      }
+      if (rootSubs.length > 0) {
+        const rootMatched = matchSidecarSubtitlesForVideo(item.fileName, rootSubs);
+        if (rootMatched.length > 0) {
+          matched = rootMatched;
+        }
+      }
+    }
+
+    // Single-video folder with companion subtitle(s) in same directory: attach remaining too
+    if (matched.length === 0 && videoItems.length === 1 && candidateFiles.length > 0) {
+      matched = [...candidateFiles].sort(
+        (a, b) =>
+          getSubtitleFormatRank(a.name) - getSubtitleFormatRank(b.name) ||
+          naturalCollator.compare(a.name, b.name)
+      );
+    }
+
+    if (matched.length > 0) {
+      result.set(getLocalFileSidecarKey(item.file, item.relativePath), matched);
     }
   }
 

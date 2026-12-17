@@ -1,4 +1,8 @@
-import { isPlayableVideoFilename, type RawFolderFileEntry } from './folderLogic';
+import {
+  isExternalSubtitleFilename,
+  isPlayableVideoFilename,
+  type RawFolderFileEntry,
+} from './folderLogic';
 
 const IDB_NAME = 'heavenly_player_folders_v1';
 const IDB_STORE = 'directory_handles';
@@ -122,15 +126,21 @@ function shouldSkipDirectoryName(name: string): boolean {
   return !name || name.startsWith('.') || IGNORED_DIRECTORY_NAMES.has(name);
 }
 
+export interface FolderMediaEntriesResult {
+  videoEntries: RawFolderFileEntry[];
+  subtitleEntries: RawFolderFileEntry[];
+}
+
 /**
- * Recursively enumerates playable video files from a FileSystemDirectoryHandle
- * across nested season/show subfolders (bounded depth 6, skipping hidden/system dirs).
+ * Recursively enumerates playable video files AND companion external subtitle files
+ * (.ass, .ssa, .srt, .vtt) from a FileSystemDirectoryHandle across nested subfolders.
  */
-export async function readPlayableFilesFromDirectoryHandle(
+export async function readFolderMediaEntriesFromDirectoryHandle(
   rootHandle: FileSystemDirectoryHandle,
   maxDepth = 6
-): Promise<RawFolderFileEntry[]> {
-  const results: RawFolderFileEntry[] = [];
+): Promise<FolderMediaEntriesResult> {
+  const videoEntries: RawFolderFileEntry[] = [];
+  const subtitleEntries: RawFolderFileEntry[] = [];
 
   async function walk(
     dir: PermissionCapableHandle,
@@ -140,12 +150,18 @@ export async function readPlayableFilesFromDirectoryHandle(
     if (depth > maxDepth || typeof dir.values !== 'function') return;
     for await (const entry of dir.values()) {
       if (entry.kind === 'file') {
-        if (!isPlayableVideoFilename(entry.name)) continue;
+        const isVideo = isPlayableVideoFilename(entry.name);
+        const isSub = !isVideo && isExternalSubtitleFilename(entry.name);
+        if (!isVideo && !isSub) continue;
         try {
           const fileHandle = entry as FileSystemFileHandle;
           const file = await fileHandle.getFile();
           const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
-          results.push({ file, relativePath, fileHandle });
+          if (isVideo) {
+            videoEntries.push({ file, relativePath, fileHandle });
+          } else {
+            subtitleEntries.push({ file, relativePath, fileHandle });
+          }
         } catch {
           // Skip unreadable individual files
         }
@@ -158,7 +174,19 @@ export async function readPlayableFilesFromDirectoryHandle(
   }
 
   await walk(rootHandle as PermissionCapableHandle, rootHandle.name, 0);
-  return results;
+  return { videoEntries, subtitleEntries };
+}
+
+/**
+ * Recursively enumerates playable video files from a FileSystemDirectoryHandle
+ * across nested season/show subfolders (bounded depth 6, skipping hidden/system dirs).
+ */
+export async function readPlayableFilesFromDirectoryHandle(
+  rootHandle: FileSystemDirectoryHandle,
+  maxDepth = 6
+): Promise<RawFolderFileEntry[]> {
+  const { videoEntries } = await readFolderMediaEntriesFromDirectoryHandle(rootHandle, maxDepth);
+  return videoEntries;
 }
 
 interface WebkitFileSystemEntryLike {
@@ -204,10 +232,14 @@ async function walkWebkitEntry(
   prefix: string,
   depth: number,
   maxDepth: number,
-  out: RawFolderFileEntry[]
+  outVideos: RawFolderFileEntry[],
+  outSubtitles: RawFolderFileEntry[]
 ): Promise<void> {
   if (depth > maxDepth) return;
   if (entry.isFile && entry.file) {
+    const isVideo = isPlayableVideoFilename(entry.name);
+    const isSub = !isVideo && isExternalSubtitleFilename(entry.name);
+    if (!isVideo && !isSub) return;
     const file = await new Promise<File | null>((resolve) => {
       try {
         entry.file?.(
@@ -218,9 +250,13 @@ async function walkWebkitEntry(
         resolve(null);
       }
     });
-    if (file && isPlayableVideoFilename(file.name)) {
+    if (file) {
       const relativePath = prefix ? `${prefix}/${file.name}` : file.name;
-      out.push({ file, relativePath });
+      if (isPlayableVideoFilename(file.name)) {
+        outVideos.push({ file, relativePath });
+      } else if (isExternalSubtitleFilename(file.name)) {
+        outSubtitles.push({ file, relativePath });
+      }
     }
     return;
   }
@@ -229,7 +265,7 @@ async function walkWebkitEntry(
     const subPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
     const children = await readAllDirectoryEntryChildren(entry);
     for (const child of children) {
-      await walkWebkitEntry(child, subPrefix, depth + 1, maxDepth, out);
+      await walkWebkitEntry(child, subPrefix, depth + 1, maxDepth, outVideos, outSubtitles);
     }
   }
 }
@@ -238,6 +274,7 @@ export interface DroppedDataTransferResult {
   hasDirectory: boolean;
   rootDirectoryName: string | null;
   directoryEntries: RawFolderFileEntry[];
+  directorySubtitleEntries: RawFolderFileEntry[];
   looseFiles: File[];
 }
 
@@ -250,7 +287,13 @@ export async function collectEntriesFromDataTransfer(
   maxDepth = 6
 ): Promise<DroppedDataTransferResult> {
   if (!dataTransfer) {
-    return { hasDirectory: false, rootDirectoryName: null, directoryEntries: [], looseFiles: [] };
+    return {
+      hasDirectory: false,
+      rootDirectoryName: null,
+      directoryEntries: [],
+      directorySubtitleEntries: [],
+      looseFiles: [],
+    };
   }
 
   const items = Array.from(dataTransfer.items ?? []);
@@ -269,17 +312,19 @@ export async function collectEntriesFromDataTransfer(
       hasDirectory: false,
       rootDirectoryName: null,
       directoryEntries: [],
+      directorySubtitleEntries: [],
       looseFiles: Array.from(dataTransfer.files ?? []),
     };
   }
 
   const directoryEntries: RawFolderFileEntry[] = [];
+  const directorySubtitleEntries: RawFolderFileEntry[] = [];
   const topLevelDirNames: string[] = [];
   for (const entry of webkitEntries) {
     if (entry.isDirectory) {
       topLevelDirNames.push(entry.name);
     }
-    await walkWebkitEntry(entry, '', 0, maxDepth, directoryEntries);
+    await walkWebkitEntry(entry, '', 0, maxDepth, directoryEntries, directorySubtitleEntries);
   }
   const rootDirectoryName = topLevelDirNames.length === 1 ? topLevelDirNames[0] : null;
 
@@ -287,6 +332,7 @@ export async function collectEntriesFromDataTransfer(
     hasDirectory: true,
     rootDirectoryName,
     directoryEntries,
+    directorySubtitleEntries,
     looseFiles: [],
   };
 }
@@ -294,6 +340,7 @@ export async function collectEntriesFromDataTransfer(
 export async function pickLocalDirectory(): Promise<{
   handle: FileSystemDirectoryHandle;
   entries: RawFolderFileEntry[];
+  subtitleEntries: RawFolderFileEntry[];
 } | null> {
   if (!supportsDirectoryPicker()) return null;
   try {
@@ -303,8 +350,9 @@ export async function pickLocalDirectory(): Promise<{
       }
     ).showDirectoryPicker;
     const handle = await picker({ mode: 'read' });
-    const entries = await readPlayableFilesFromDirectoryHandle(handle);
-    return { handle, entries };
+    const { videoEntries, subtitleEntries } =
+      await readFolderMediaEntriesFromDirectoryHandle(handle);
+    return { handle, entries: videoEntries, subtitleEntries };
   } catch (err) {
     // User cancelled AbortError
     if (err instanceof DOMException && err.name === 'AbortError') return null;

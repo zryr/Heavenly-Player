@@ -8,6 +8,8 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Code2,
   Copy,
@@ -36,8 +38,10 @@ import {
   collectBookmarkTags,
   computeInlineThumbnailScrubTime,
   filterBookmarks,
+  findActiveBookmarkId,
   formatBookmarkTimeDelta,
   normalizeBookmarkTags,
+  resolveBookmarkStepTarget,
 } from '../../lib/bookmarkLogic';
 import {
   MAX_BOOKMARK_NOTE_LENGTH,
@@ -94,6 +98,7 @@ interface BookmarksMenuProps {
   onCaptureCurrentFrame?: () => string | undefined;
   onAddBookmark: (label: string, options?: AddBookmarkOptions) => void;
   onJumpToBookmark: (timeSec: number) => void;
+  onSeekBookmarkInMenu?: (timeSec: number) => void;
   onRenameBookmark: (bookmarkId: string, label: string) => void;
   onUpdateBookmark?: (bookmarkId: string, patch: BookmarkUpdatePatch) => void;
   onDeleteBookmark: (bookmarkId: string) => void;
@@ -120,6 +125,7 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
   onCaptureCurrentFrame,
   onAddBookmark,
   onJumpToBookmark,
+  onSeekBookmarkInMenu,
   onRenameBookmark,
   onUpdateBookmark,
   onDeleteBookmark,
@@ -224,6 +230,20 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
 
   const hasActiveFilters = Boolean(searchQuery.trim() || activeTagFilter);
   const showSearchControl = bookmarks.length >= 2 || allTagCounts.length > 0 || hasActiveFilters;
+
+  const steppingPool = hasActiveFilters ? filteredBookmarks : bookmarks;
+  const prevBookmarkTarget = useMemo(
+    () => resolveBookmarkStepTarget(steppingPool, currentTime, 'prev'),
+    [steppingPool, currentTime]
+  );
+  const nextBookmarkTarget = useMemo(
+    () => resolveBookmarkStepTarget(steppingPool, currentTime, 'next'),
+    [steppingPool, currentTime]
+  );
+  const activeBookmarkId = useMemo(
+    () => findActiveBookmarkId(bookmarks, currentTime),
+    [bookmarks, currentTime]
+  );
 
   // Track sampler readiness/support changes while menu is mounted
   useEffect(() => {
@@ -986,18 +1006,83 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
         {/* Saved timestamps section */}
         <div className="space-y-2.5">
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                Saved timestamps
-              </h3>
-              <span
-                data-testid="bookmarks-count-label"
-                className="text-[11px] font-mono tabular-nums text-[#94A3B8]"
-              >
-                {hasActiveFilters
-                  ? `${filteredBookmarks.length} of ${bookmarks.length}`
-                  : `${bookmarks.length} ${bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}`}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
+                  Saved timestamps
+                </h3>
+                <span
+                  data-testid="bookmarks-count-label"
+                  className="text-[11px] font-mono tabular-nums text-[#94A3B8]"
+                >
+                  {hasActiveFilters
+                    ? `${filteredBookmarks.length}/${bookmarks.length}`
+                    : `${bookmarks.length} ${bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}`}
+                </span>
+              </div>
+
+              {!editingId && bookmarks.length > 0 && (
+                <div
+                  data-testid="bookmarks-step-controls"
+                  className="inline-flex items-center rounded-md bg-[#030712]/70 border border-[rgba(186,230,253,0.12)] p-0.5 shrink-0"
+                >
+                  <button
+                    type="button"
+                    disabled={!prevBookmarkTarget}
+                    onClick={() => {
+                      if (!prevBookmarkTarget) return;
+                      if (onSeekBookmarkInMenu) {
+                        onSeekBookmarkInMenu(prevBookmarkTarget.bookmark.timeSec);
+                      } else {
+                        onJumpToBookmark(prevBookmarkTarget.bookmark.timeSec);
+                      }
+                    }}
+                    data-testid="bookmarks-prev-btn"
+                    title={
+                      prevBookmarkTarget
+                        ? `Previous bookmark: ${prevBookmarkTarget.bookmark.label} (${formatTime(prevBookmarkTarget.bookmark.timeSec)})`
+                        : 'No earlier bookmark'
+                    }
+                    aria-label={
+                      prevBookmarkTarget
+                        ? `Previous bookmark: ${prevBookmarkTarget.bookmark.label}`
+                        : 'No earlier bookmark'
+                    }
+                    className="min-h-[26px] max-md:min-h-[34px] px-2 rounded text-[11px] font-medium text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-[#1E293B] disabled:opacity-35 disabled:pointer-events-none inline-flex items-center gap-0.5 transition-colors"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    <span>Prev</span>
+                  </button>
+                  <span aria-hidden="true" className="w-px h-3.5 bg-[rgba(186,230,253,0.12)]" />
+                  <button
+                    type="button"
+                    disabled={!nextBookmarkTarget}
+                    onClick={() => {
+                      if (!nextBookmarkTarget) return;
+                      if (onSeekBookmarkInMenu) {
+                        onSeekBookmarkInMenu(nextBookmarkTarget.bookmark.timeSec);
+                      } else {
+                        onJumpToBookmark(nextBookmarkTarget.bookmark.timeSec);
+                      }
+                    }}
+                    data-testid="bookmarks-next-btn"
+                    title={
+                      nextBookmarkTarget
+                        ? `Next bookmark: ${nextBookmarkTarget.bookmark.label} (${formatTime(nextBookmarkTarget.bookmark.timeSec)})`
+                        : 'No later bookmark'
+                    }
+                    aria-label={
+                      nextBookmarkTarget
+                        ? `Next bookmark: ${nextBookmarkTarget.bookmark.label}`
+                        : 'No later bookmark'
+                    }
+                    className="min-h-[26px] max-md:min-h-[34px] px-2 rounded text-[11px] font-medium text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-[#1E293B] disabled:opacity-35 disabled:pointer-events-none inline-flex items-center gap-0.5 transition-colors"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  </button>
+                </div>
+              )}
             </div>
 
             {(bookmarks.length > 0 || onImportBookmarks) && (
@@ -1739,6 +1824,8 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
                     (bm.note && bm.note.trim()) || (bm.tags && bm.tags.length > 0)
                   );
 
+                  const isActiveRow = activeBookmarkId === bm.id;
+
                   return (
                     <motion.div
                       key={bm.id}
@@ -1753,10 +1840,13 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
                       }}
                       transition={BOOKMARK_ITEM_TRANSITION}
                       data-testid={`bookmark-row-${bm.id}`}
-                      className={`group rounded-xl bg-[#030712]/50 border p-2 transition-colors ${
+                      data-active={isActiveRow ? 'true' : 'false'}
+                      className={`group rounded-xl border p-2 transition-colors ${
                         isScrubbingThis
                           ? 'border-[#38BDF8]/70 bg-[#0B1220]/90'
-                          : 'border-[rgba(186,230,253,0.10)] hover:border-[#38BDF8]/35'
+                          : isActiveRow
+                            ? 'bg-[#38BDF8]/10 border-[#38BDF8]/45'
+                            : 'bg-[#030712]/50 border-[rgba(186,230,253,0.10)] hover:border-[#38BDF8]/35'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -1855,19 +1945,32 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
                           <button
                             type="button"
                             onClick={() => onJumpToBookmark(bm.timeSec)}
-                            className="w-full text-left"
+                            className="w-full text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/85"
                           >
-                            <div className="text-xs font-medium text-[#F8FAFC] truncate hover:text-[#BAE6FD] transition-colors">
+                            <div
+                              className={`text-xs font-medium truncate transition-colors ${
+                                isActiveRow
+                                  ? 'text-[#BAE6FD]'
+                                  : 'text-[#F8FAFC] hover:text-[#BAE6FD]'
+                              }`}
+                            >
                               {bm.label}
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums mt-0.5">
                               <span
                                 className={
-                                  isScrubbingThis ? 'text-[#38BDF8] font-medium' : 'text-[#94A3B8]'
+                                  isScrubbingThis || isActiveRow
+                                    ? 'text-[#38BDF8] font-medium'
+                                    : 'text-[#94A3B8]'
                                 }
                               >
                                 {formatTime(displayTimeSec)}
                               </span>
+                              {isActiveRow && !scrubDelta && (
+                                <span className="font-sans text-[10px] font-medium text-[#38BDF8]">
+                                  · Now
+                                </span>
+                              )}
                               {scrubDelta ? (
                                 <span
                                   data-testid={`bookmark-inline-delta-${bm.id}`}
@@ -1875,7 +1978,7 @@ export const BookmarksMenu: React.FC<BookmarksMenuProps> = ({
                                 >
                                   {scrubDelta}
                                 </span>
-                              ) : canInlineScrub ? (
+                              ) : canInlineScrub && !isActiveRow ? (
                                 <span className="font-sans text-[10px] text-[#64748B] opacity-0 group-hover:opacity-100 transition-opacity truncate">
                                   Drag thumb to scrub
                                 </span>

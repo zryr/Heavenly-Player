@@ -254,3 +254,40 @@ export function computePrunedRecordIds(
   const sorted = [...records].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return sorted.slice(maxEntries).map((r) => r.fileId);
 }
+
+/**
+ * Pure helper that toggles an episode's watched (`completed`) state in the resume record map.
+ * - Marking watched sets `completed: true` (and aligns `positionSec` to `durationSec` when known).
+ * - Marking unwatched sets `completed: false` and resets `positionSec` to `0` while preserving
+ *   any saved poster thumbnail and duration so queue cards keep their visual framing.
+ */
+export function toggleEpisodeWatchedRecord(
+  existing: ResumeRecord | undefined,
+  episode: { fileId: string; fileName: string; fileSize: number },
+  nowMs = Date.now()
+): { nextRecord: ResumeRecord; markedWatched: boolean } {
+  const wasCompleted = Boolean(existing?.completed);
+  const markedWatched = !wasCompleted;
+  const knownDuration =
+    existing && Number.isFinite(existing.durationSec) && existing.durationSec > 0
+      ? existing.durationSec
+      : 0;
+
+  const nextRecord: ResumeRecord = {
+    ...(existing ?? {}),
+    fileId: episode.fileId,
+    fileName: existing?.fileName || episode.fileName,
+    fileSize:
+      typeof existing?.fileSize === 'number' && existing.fileSize > 0
+        ? existing.fileSize
+        : Math.max(0, Math.floor(episode.fileSize || 0)),
+    durationSec: knownDuration,
+    positionSec: markedWatched ? knownDuration : 0,
+    completed: markedWatched,
+    updatedAt: Math.floor(nowMs),
+    sourceKind: existing?.sourceKind ?? 'file',
+  };
+
+  return { nextRecord, markedWatched };
+}
+

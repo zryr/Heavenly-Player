@@ -1,36 +1,51 @@
 import React, { useEffect, useState } from 'react';
 import { Play, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { sharedAnimeEpisodePosterFetcher } from '../engine/animeEpisodePosterFetcher';
 import { sharedEpisodePosterSampler } from '../engine/episodePosterSampler';
-import { getEpisodePosterCacheKey } from '../lib/episodePosterLogic';
+import {
+  resolveGroupMetadataQuerySpec,
+  resolveMetadataPosterForEpisode,
+} from '../lib/animeEpisodePosterLogic';
+import { getEpisodePosterCacheKey, resolveEpisodePosterUrl } from '../lib/episodePosterLogic';
 import { LAYOUT_SETTLE_EASE } from '../lib/layoutTransitionLogic';
-import type { EpisodeQueueItem, ResumeRecord } from '../types/player';
+import type { EpisodeQueueItem, FileTrackingRecord, ResumeRecord } from '../types/player';
 
 interface UpNextOverlayProps {
   item: EpisodeQueueItem | null;
   resumeRecord?: ResumeRecord;
+  trackingRecord?: FileTrackingRecord | null;
+  folderLabel?: string;
   secondsRemaining: number;
   totalSeconds: number;
   controlsVisible: boolean;
+  suppressed?: boolean;
   onPlayNow: () => void;
   onCancel: () => void;
 }
 
 /**
  * Non-intrusive Up Next episode auto-advance overlay anchored bottom-right above the TransportBar.
- * Displays the upcoming episode poster preview (reusing cached or sampled local video frames),
+ * Displays the upcoming episode poster preview (reusing AniList/MAL episode metadata or local video frames),
  * title, live tabular countdown with linear progress hairline, and immediate Play Now / Cancel controls.
  */
 export const UpNextOverlay: React.FC<UpNextOverlayProps> = ({
   item,
   resumeRecord,
+  trackingRecord,
+  folderLabel,
   secondsRemaining,
   totalSeconds,
   controlsVisible,
+  suppressed = false,
   onPlayNow,
   onCancel,
 }) => {
   const [sampledPoster, setSampledPoster] = useState<string | null>(null);
+  const [remotePoster, setRemotePoster] = useState<{ url: string; kind: 'episode' | 'series' } | null>(
+    null
+  );
+  const [failedRemoteUrl, setFailedRemoteUrl] = useState<string | null>(null);
 
   const savedPoster =
     resumeRecord?.thumbnailDataUrl && resumeRecord.thumbnailDataUrl.startsWith('data:image/')
@@ -38,7 +53,55 @@ export const UpNextOverlay: React.FC<UpNextOverlayProps> = ({
       : null;
 
   useEffect(() => {
-    if (!item || savedPoster) {
+    setFailedRemoteUrl(null);
+    if (!item) {
+      setRemotePoster(null);
+      return;
+    }
+
+    const trackingMap =
+      trackingRecord && item.fileId ? { [item.fileId]: trackingRecord } : undefined;
+    const spec = resolveGroupMetadataQuerySpec(
+      {
+        key: item.season ? `season:${item.season}` : 'ungrouped',
+        seasonNumber: item.season,
+        isSpecials: Boolean(item.isSpecial),
+        items: [{ item, queueIndex: 0 }],
+      },
+      folderLabel,
+      trackingMap
+    );
+
+    if (!spec) {
+      setRemotePoster(null);
+      return;
+    }
+
+    const cachedSeries = sharedAnimeEpisodePosterFetcher.getCached(spec.cacheKey);
+    if (cachedSeries !== undefined) {
+      const resolved = resolveMetadataPosterForEpisode(item, cachedSeries);
+      setRemotePoster(resolved ? { url: resolved.url, kind: resolved.kind } : null);
+      return;
+    }
+
+    let cancelled = false;
+    setRemotePoster(null);
+    sharedAnimeEpisodePosterFetcher
+      .fetchSeriesMetadata(spec)
+      .then((seriesMeta) => {
+        if (cancelled) return;
+        const resolved = resolveMetadataPosterForEpisode(item, seriesMeta);
+        setRemotePoster(resolved ? { url: resolved.url, kind: resolved.kind } : null);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item, trackingRecord, folderLabel]);
+
+  useEffect(() => {
+    if (!item || savedPoster || remotePoster?.kind === 'episode') {
       setSampledPoster(null);
       return;
     }
@@ -62,9 +125,18 @@ export const UpNextOverlay: React.FC<UpNextOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [item, savedPoster]);
+  }, [item, savedPoster, remotePoster?.kind]);
 
-  const posterUrl = savedPoster ?? sampledPoster;
+  const effectiveRemote =
+    remotePoster && remotePoster.url !== failedRemoteUrl ? remotePoster : null;
+  const posterUrl = item
+    ? resolveEpisodePosterUrl(
+        item,
+        resumeRecord && item.fileId ? { [item.fileId]: resumeRecord } : {},
+        sampledPoster ? { [getEpisodePosterCacheKey(item)]: sampledPoster } : {},
+        effectiveRemote
+      )
+    : null;
 
   const safeTotal = Math.max(1, totalSeconds);
   const progressRatio = Math.max(0, Math.min(1, secondsRemaining / safeTotal));
@@ -82,7 +154,7 @@ export const UpNextOverlay: React.FC<UpNextOverlayProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence>
-        {item && (
+        {item && !suppressed && (
           <motion.aside
             key={item.id}
             initial={{ opacity: 0, y: 12, scale: 0.97 }}
@@ -105,6 +177,11 @@ export const UpNextOverlay: React.FC<UpNextOverlayProps> = ({
                       src={posterUrl}
                       alt={`Preview frame for ${item.displayLabel}`}
                       referrerPolicy="no-referrer"
+                      onError={() => {
+                        if (posterUrl.startsWith('https://')) {
+                          setFailedRemoteUrl(posterUrl);
+                        }
+                      }}
                       data-testid="up-next-poster-img"
                       className="w-full h-full object-cover"
                     />

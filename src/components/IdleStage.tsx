@@ -54,7 +54,11 @@ interface IdleStageProps {
   onOpenFolderClick: () => void;
   onImportMultipleClick: () => void;
   onDropFiles: (files: File[]) => void;
-  onDropFolderEntries?: (entries: RawFolderFileEntry[], rootFolderName?: string) => void;
+  onDropFolderEntries?: (
+    entries: RawFolderFileEntry[],
+    rootFolderName?: string,
+    subtitleEntries?: RawFolderFileEntry[]
+  ) => void;
   onOpenMediaLink: (rawLink: string, fileIndex?: number) => void;
   onOpenTorrentFile: (file: File) => void;
   onPlayResolvedTorrentStream: (streamUrl: string, displayName: string, magnetUri: string) => void;
@@ -214,25 +218,25 @@ export const IdleStage: React.FC<IdleStageProps> = ({
 
       {/* Main theater home container */}
       <main
-        className={`w-full max-w-5xl mx-auto flex-1 flex flex-col justify-start sm:justify-center px-4 sm:px-6 md:px-8 pt-2 gap-6 sm:gap-8 ${
-          isMiniPlayer ? 'pb-48 sm:pb-44' : 'pb-14'
+        className={`w-full max-w-5xl mx-auto flex-1 flex flex-col justify-start sm:justify-center px-3.5 sm:px-6 md:px-8 pt-1 sm:pt-2 gap-4 sm:gap-8 ${
+          isMiniPlayer ? 'pb-48 sm:pb-44' : 'pb-12 sm:pb-14'
         }`}
       >
         {/* Hero Source Hub */}
         <section
           aria-label="Open media source"
-          className={`w-full rounded-2xl border transition-all duration-200 px-5 sm:px-8 md:px-9 py-5 sm:py-8 ${
+          className={`w-full rounded-2xl border transition-all duration-200 px-4 sm:px-8 md:px-9 py-4 sm:py-8 ${
             dropHighlighted
               ? 'border-[#38BDF8] bg-[#38BDF8]/10 shadow-[0_0_0_1px_rgba(56,189,248,0.3)]'
               : 'border-[rgba(186,230,253,0.12)] bg-[#0F172A]/90'
           }`}
         >
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-5 pb-5 sm:pb-6 border-b border-[rgba(186,230,253,0.10)]">
-            <div className="space-y-2 max-w-2xl">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#F8FAFC] [text-wrap:balance]">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-5 pb-3.5 sm:pb-6 border-b border-[rgba(186,230,253,0.10)]">
+            <div className="space-y-1.5 sm:space-y-2 max-w-2xl">
+              <h1 className="font-display text-xl sm:text-3xl font-semibold tracking-tight text-[#F8FAFC] [text-wrap:balance]">
                 Play local videos, streams, and magnet links
               </h1>
-              <p className="text-sm text-[#94A3B8] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#94A3B8] leading-snug sm:leading-relaxed">
                 Hardware-accelerated MKV, MP4, WebM, HLS, and DASH playback with styled ASS subtitles, WebGL2 Anime4K shaders, and exact-frame resume memory.
               </p>
             </div>
@@ -333,7 +337,11 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                 collectEntriesFromDataTransfer(dt)
                   .then((res) => {
                     if (res.hasDirectory && onDropFolderEntries) {
-                      onDropFolderEntries(res.directoryEntries, res.rootDirectoryName ?? undefined);
+                      onDropFolderEntries(
+                        res.directoryEntries,
+                        res.rootDirectoryName ?? undefined,
+                        res.directorySubtitleEntries
+                      );
                     } else if (res.looseFiles.length > 0) {
                       onDropFiles(res.looseFiles);
                     }
@@ -343,7 +351,7 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                     if (files.length > 0) onDropFiles(files);
                   });
               }}
-              className={`mt-6 flex flex-col items-center text-center rounded-xl border-2 border-dashed px-5 py-7 gap-4 transition-all duration-200 ${
+              className={`mt-3.5 sm:mt-6 flex flex-col items-center text-center rounded-xl border-2 border-dashed px-3.5 sm:px-5 py-4 sm:py-7 gap-3 sm:gap-4 transition-all duration-200 ${
                 dropHighlighted
                   ? 'border-[#38BDF8] bg-[#38BDF8]/12 scale-[1.005]'
                   : 'border-[rgba(186,230,253,0.18)] hover:border-[rgba(56,189,248,0.4)] bg-[#030712]/50'
@@ -351,7 +359,7 @@ export const IdleStage: React.FC<IdleStageProps> = ({
             >
               <div
                 data-testid="home-drop-zone"
-                className={`w-12 h-12 rounded-xl border flex items-center justify-center transition-all duration-200 ${
+                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl border flex items-center justify-center transition-all duration-200 ${
                   dropHighlighted
                     ? 'bg-[#38BDF8]/22 border-[#38BDF8]/50 text-[#BAE6FD] scale-105'
                     : 'bg-[#38BDF8]/12 border-[#38BDF8]/25 text-[#38BDF8]'
@@ -364,10 +372,10 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                 )}
               </div>
 
-              <div className="space-y-1.5 max-w-xl">
+              <div className="space-y-1 sm:space-y-1.5 max-w-xl">
                 <p
                   data-testid="home-drop-zone-heading"
-                  className="text-sm font-semibold text-[#F8FAFC]"
+                  className="text-xs sm:text-sm font-semibold text-[#F8FAFC]"
                 >
                   {dropHighlighted
                     ? activeDropCount > 1
@@ -375,51 +383,53 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                       : 'Drop video files or a .torrent to play immediately'
                     : 'Drop one or multiple video files to start playing or build a Temporary Playlist'}
                 </p>
-                <p className="text-xs text-[#94A3B8] leading-relaxed [text-wrap:balance]">
+                <p className="text-[11px] sm:text-xs text-[#94A3B8] leading-snug sm:leading-relaxed [text-wrap:balance]">
                   Dropping multiple videos creates a temporary playlist, or open/drop a show folder to scan subfolders and group seasons automatically. Supports MKV · MP4 · WebM · MOV · AVI · TS · .torrent privately on-device.
                 </p>
               </div>
 
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="mt-0.5 sm:mt-1 w-full sm:w-auto flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2 sm:gap-2.5">
                 <button
                   type="button"
                   data-testid="home-open-file-btn"
                   onClick={onOpenFileClick}
-                  className="min-h-[46px] px-7 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#60A5FA] hover:from-[#7DD3FC] hover:to-[#93C5FD] active:scale-[0.985] text-[#030712] font-semibold text-sm inline-flex items-center gap-2 transition-all duration-150 shadow-lg shadow-black/40 whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[46px] px-7 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#60A5FA] hover:from-[#7DD3FC] hover:to-[#93C5FD] active:scale-[0.985] text-[#030712] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all duration-150 shadow-lg shadow-black/40 whitespace-nowrap"
                 >
                   <FolderOpen className="w-4 h-4" />
                   Open File
                 </button>
 
-                <button
-                  type="button"
-                  data-testid="import-multi-files-btn"
-                  onClick={onImportMultipleClick}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <Files className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  Queue Multiple Files
-                </button>
+                <div className="grid grid-cols-2 sm:contents gap-2">
+                  <button
+                    type="button"
+                    data-testid="import-multi-files-btn"
+                    onClick={onImportMultipleClick}
+                    className="col-span-2 sm:col-span-1 min-h-[44px] px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Files className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    Queue Multiple Files
+                  </button>
 
-                <button
-                  type="button"
-                  data-testid="open-folder-btn"
-                  onClick={onOpenFolderClick}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <FolderClosed className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  Open Folder
-                </button>
+                  <button
+                    type="button"
+                    data-testid="open-folder-btn"
+                    onClick={onOpenFolderClick}
+                    className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <FolderClosed className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    Open Folder
+                  </button>
 
-                <button
-                  type="button"
-                  data-testid="open-torrent-btn"
-                  onClick={() => torrentInputRef.current?.click()}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <Magnet className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  Open .torrent
-                </button>
+                  <button
+                    type="button"
+                    data-testid="open-torrent-btn"
+                    onClick={() => torrentInputRef.current?.click()}
+                    className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Magnet className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    Open .torrent
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -757,7 +767,7 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                       type="button"
                       onClick={() => onOpenRecentlyWatched(item)}
                       aria-label={`Continue ${title} from ${formatTime(record.positionSec)}`}
-                      className="text-left flex-1 flex flex-col focus-visible:outline-none"
+                      className="text-left flex-1 flex flex-col rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/85"
                     >
                       {/* Captured exact-spot 16:9 frame */}
                       <div className="relative w-full aspect-video bg-[#030712] overflow-hidden flex items-center justify-center">
@@ -842,7 +852,7 @@ export const IdleStage: React.FC<IdleStageProps> = ({
                         onRemoveRecentlyWatched(record.fileId);
                       }}
                       aria-label={`Remove ${title} from Continue Watching`}
-                      className="absolute top-1.5 right-1.5 min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg sm:rounded-md bg-[#030712]/80 hover:bg-rose-500/80 text-[#CBD5E1] hover:text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      className="absolute top-1.5 right-1.5 min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] rounded-lg sm:rounded-md bg-[#030712]/80 hover:bg-rose-500/80 text-[#CBD5E1] hover:text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
                     >
                       <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>

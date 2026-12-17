@@ -421,7 +421,7 @@ export const ChaptersDropdown: React.FC<ChaptersDropdownProps> = ({
                             onClose();
                           }}
                           aria-label={`Jump to chapter ${chapter.index + 1}: ${chapter.title} at ${formatTime(chapter.start)}`}
-                          className="flex items-center gap-2.5 flex-1 min-w-0 text-left focus-visible:outline-none"
+                          className="flex items-center gap-2.5 flex-1 min-w-0 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/85 focus-visible:ring-offset-1 focus-visible:ring-offset-[#030712]"
                         >
                           {/* Sampled chapter thumbnail or index tile */}
                           <div className="relative w-20 aspect-video rounded-lg overflow-hidden bg-[#1E293B] border border-[rgba(186,230,253,0.12)] shrink-0 flex items-center justify-center">

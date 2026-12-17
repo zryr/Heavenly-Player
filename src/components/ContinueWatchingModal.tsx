@@ -495,7 +495,7 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
                       aria-selected={isSelected}
                       aria-label={`${slide.title} saved at ${slideTime}`}
                       onClick={() => handleSelectSlide(idx)}
-                      className="w-full text-left flex flex-col focus-visible:outline-none"
+                      className="w-full text-left flex flex-col rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/85"
                     >
                       <div className="relative w-full aspect-video bg-[#030712] overflow-hidden flex items-center justify-center">
                         {slide.record.thumbnailDataUrl ? (
@@ -551,7 +551,7 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
                       }}
                       aria-label={`Resume ${slide.title} at ${slideTime}`}
                       title={`Jump in at ${slideTime}`}
-                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-[#030712]/88 hover:bg-[#38BDF8] text-[#BAE6FD] hover:text-[#030712] flex items-center justify-center opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-all shadow"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-[#030712]/88 hover:bg-[#38BDF8] text-[#BAE6FD] hover:text-[#030712] flex items-center justify-center opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 transition-all shadow"
                     >
                       <Play className="w-3 h-3 fill-current ml-0.5" />
                     </button>

@@ -304,6 +304,8 @@ export type ShortcutActionId =
   | 'speedUp'
   | 'toggleTranscript'
   | 'addBookmark'
+  | 'prevBookmark'
+  | 'nextBookmark'
   | 'goToTime'
   | 'frameStepBack'
   | 'frameStepForward'
