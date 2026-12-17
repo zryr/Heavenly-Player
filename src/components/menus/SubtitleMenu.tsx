@@ -481,10 +481,10 @@ export const SubtitleMenu: React.FC<SubtitleMenuProps> = ({
           <section className="space-y-3" data-testid="subtitle-appearance-section">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-xs font-medium text-[#CBD5E1]">Text subtitle appearance</h3>
+                <h3 className="text-xs font-medium text-[#CBD5E1]">Subtitle appearance</h3>
                 <p className="text-[11px] text-[#94A3B8]">
                   {renderMode === 'libass-wasm'
-                    ? 'Applies to plain-text mode (turn off libass above to override ASS styles).'
+                    ? 'Size and position adjust bottom-center dialogue. Positioned signs, songs and drawings keep their original styling.'
                     : 'Controls size, contrast backdrop, and placement for text subtitles.'}
                 </p>
               </div>
@@ -534,7 +534,7 @@ export const SubtitleMenu: React.FC<SubtitleMenuProps> = ({
 
             {/* Background style */}
             <div className="space-y-1.5">
-              <span className="block text-xs text-[#94A3B8]">Backdrop style</span>
+              <span className="block text-xs text-[#94A3B8]">Backdrop style {renderMode === 'libass-wasm' && '(plain text only)'}</span>
               <div
                 role="group"
                 aria-label="Subtitle backdrop style"

@@ -13,6 +13,7 @@ import { audioRoleLabel, formatSignedMs } from '../../lib/format';
 import type {
   AudioEqSettings,
   AudioLoudnessMode,
+  SpeechBoost,
   EngineKind,
   EqPresetId,
   MediaAudioTrack,
@@ -26,6 +27,8 @@ interface AudioMenuProps {
   muted: boolean;
   volumeBoostPct: number;
   loudnessMode: AudioLoudnessMode;
+  speechBoost: SpeechBoost;
+  onSpeechBoostChange: (value: SpeechBoost) => void;
   audioDelayMs: number;
   eq: AudioEqSettings;
   audioGraphStatus: 'connected' | 'direct' | 'unavailable';
@@ -47,6 +50,8 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
   muted,
   volumeBoostPct,
   loudnessMode,
+  speechBoost,
+  onSpeechBoostChange,
   audioDelayMs,
   eq,
   audioGraphStatus,
@@ -78,7 +83,7 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
   };
 
   const activeLoudnessPreset = LOUDNESS_MODE_PRESETS[loudnessMode];
-  const hasActiveDynamics = volumeBoostPct > 100 || loudnessMode !== 'off';
+  const hasActiveDynamics = speechBoost !== 'off' || volumeBoostPct > 100 || loudnessMode !== 'off';
 
   return (
     <div className="space-y-5 text-sm">
@@ -192,8 +197,9 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
                 onClick={() => {
                   onVolumeBoostChange(100);
                   onLoudnessModeChange('off');
+                  onSpeechBoostChange('off');
                 }}
-                aria-label="Reset volume boost and night mode"
+                aria-label="Reset boost, speech and dynamic range"
                 className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-md bg-[#1E293B] hover:bg-[#283548] text-[#CBD5E1] transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -237,12 +243,24 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
           className="hp-slider w-full"
         />
 
-        {/* Dynamic Range Compressor (Off / Dialogue / Night Mode) */}
+        <section className="space-y-1.5 pt-2">
+          <h3 className="text-xs font-medium text-[#CBD5E1]">Speech clarity</h3>
+          <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#030712]/60 p-1">
+            {(['off', 'light', 'clear', 'strong'] as const).map(level => (
+              <button key={level} type="button" aria-pressed={speechBoost === level}
+                data-testid={`speech-${level}`} onClick={() => onSpeechBoostChange(level)}
+                className={`min-h-9 rounded-lg text-xs capitalize ${speechBoost === level ? 'bg-[#7DD3FC] text-[#030712] font-semibold' : 'text-[#CBD5E1] hover:bg-[#1E293B]'}`}>
+                {level}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-[#94A3B8]">Reduces rumble and emphasizes voices without changing your saved EQ.</p>
+        </section>
         <div className="space-y-1.5 pt-1">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium text-[#CBD5E1] inline-flex items-center gap-1.5">
               <Moon className="w-3 h-3 text-[#38BDF8]" />
-              Dynamic range leveling
+              Dynamics & volume normalization
             </span>
             <span
               data-testid="loudness-mode-status"
@@ -257,7 +275,7 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
             aria-label="Dynamic range compressor mode"
             className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#030712]/60 border border-[rgba(186,230,253,0.08)]"
           >
-            {(['off', 'dialogue', 'night'] as AudioLoudnessMode[]).map((modeId) => {
+            {(['off', 'leveler', 'night', 'drc', 'strong', 'voice', 'dialogue'] as AudioLoudnessMode[]).map((modeId) => {
               const preset = LOUDNESS_MODE_PRESETS[modeId];
               const active = loudnessMode === modeId;
               return (
@@ -268,7 +286,7 @@ export const AudioMenu: React.FC<AudioMenuProps> = ({
                   aria-checked={active}
                   data-testid={`loudness-mode-${modeId}`}
                   onClick={() => onLoudnessModeChange(modeId)}
-                  className={`min-h-[34px] px-2 rounded-lg text-xs font-medium transition-colors ${
+                  className={`min-h-[36px] px-2 rounded-lg text-xs font-medium transition-colors ${modeId === 'dialogue' ? 'col-span-3' : ''} ${
                     active
                       ? 'bg-gradient-to-r from-[#38BDF8] to-[#60A5FA] text-[#030712] font-semibold'
                       : 'text-[#CBD5E1] hover:text-[#BAE6FD] hover:bg-[#1E293B]'

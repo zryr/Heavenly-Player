@@ -66,6 +66,7 @@ import { isWebGL2Supported } from './engine/anime4kPipeline';
 import { SeekThumbnailSampler } from './engine/seekThumbnailSampler';
 import {
   buildPendingSyncResults,
+  completeMalAuth,
   buildSameShowFallback,
   computeAnimeSyncBadgeState,
   officialAdapters,
@@ -421,6 +422,15 @@ export default function App() {
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
 
+  const [lensActive, setLensActive] = useState(false);
+  const toggleLens = (point?: { x: number; y: number }) => {
+    const rect = videoBoxRef.current?.getBoundingClientRect();
+    setLensActive(!lensActive);
+    setMagnifierPos(lensActive ? null : point ?? (rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : null));
+    announce(lensActive ? 'Magnifier off' : 'Magnifier on');
+  };
   // Magnifier pointer tracking
   const [magnifierPos, setMagnifierPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -717,12 +727,33 @@ export default function App() {
     controllerRef.current?.setVisualColor(prefs.video.color, compareBypass);
   }, [prefs.video.color, compareBypass]);
 
-  // Clear magnifier coordinates whenever toggled off
+  // Lens activation is temporary. Widget visibility is a separate saved preference.
   useEffect(() => {
-    if (!prefs.video.magnifierEnabled) {
+    if (!prefs.video.magnifierEnabled || !session?.fileId) {
+      setLensActive(false);
       setMagnifierPos(null);
     }
-  }, [prefs.video.magnifierEnabled]);
+  }, [prefs.video.magnifierEnabled, session?.fileId]);
+
+  const [authNotice, setAuthNotice] = useState('');
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.get('state')?.startsWith('hp-mal-')) return;
+    window.history.replaceState(null, '', url.pathname);
+    const config = providersRef.current.mal;
+    try {
+      const pending = JSON.parse(sessionStorage.getItem('hp_mal_auth') || 'null');
+      sessionStorage.removeItem('hp_mal_auth');
+      setAuthNotice('Connecting MyAnimeList…');
+      completeMalAuth(pending, config, url).then(mal => {
+        if (providersRef.current.mal !== config) return;
+        setProviders(prev => ({ ...prev, mal }));
+        setAuthNotice('MyAnimeList connected. Reopen your video to confirm the episode.');
+      }).catch(() => setAuthNotice('MyAnimeList could not connect. Check your connector, redirect URL and client ID, then try again.'));
+    } catch {
+      setAuthNotice('MyAnimeList needs session storage. Allow it and sign in again.');
+    }
+  }, []);
 
   // Handle AniList OAuth implicit hash callback safely
   useEffect(() => {
@@ -764,7 +795,10 @@ export default function App() {
           lastError: undefined,
         },
       }));
+      setAuthNotice('AniList connected. Reopen your video to confirm the episode.');
       announce('Connected AniList account');
+    } else {
+      setAuthNotice('AniList sign-in could not be verified. Try again from Configure accounts.');
     }
   }, [announce]);
 
@@ -1130,6 +1164,16 @@ export default function App() {
       controllerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    controllerRef.current?.setSubtitleAppearance(prefs.subtitles.appearance);
+  }, [prefs.subtitles.appearance]);
+
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    ctrl?.setSpeechBoost(prefs.audio.speechBoost);
+    if (ctrl && session?.fileId) ctrl.setAudioDynamics(prefs.audio.volumeBoostPct, prefs.audio.loudnessMode);
+  }, [prefs.audio.speechBoost, prefs.audio.volumeBoostPct, prefs.audio.loudnessMode, session?.fileId]);
 
   // Keep DOM refs attached whenever layout renders the media stage
   useEffect(() => {
@@ -3036,12 +3080,10 @@ export default function App() {
   const handleVolumeBoostChange = useCallback(
     (boostPct: number) => {
       const clamped = clampVolumeBoostPct(boostPct);
-      const mode = prefsRef.current.audio.loudnessMode;
       setPrefs((prev) => ({
         ...prev,
         audio: { ...prev.audio, volumeBoostPct: clamped },
       }));
-      controllerRef.current?.setAudioDynamics(clamped, mode);
       flashHud('vol', `Boost ${clamped}%`);
       announce(`Volume boost set to ${clamped}%`);
     },
@@ -3050,12 +3092,10 @@ export default function App() {
 
   const handleLoudnessModeChange = useCallback(
     (mode: AudioLoudnessMode) => {
-      const boostPct = prefsRef.current.audio.volumeBoostPct;
       setPrefs((prev) => ({
         ...prev,
         audio: { ...prev.audio, loudnessMode: mode },
       }));
-      controllerRef.current?.setAudioDynamics(boostPct, mode);
       const label = LOUDNESS_MODE_PRESETS[mode].label;
       flashHud('vol', mode === 'off' ? 'Normal range' : label);
       announce(`Dynamic range leveling set to ${label}`);
@@ -3141,34 +3181,33 @@ export default function App() {
   }, [announce]);
 
   // Picture-in-Picture / In-Page Mini-Player
+  const pipBusy = useRef(false);
   const handleTogglePiPOrMini = useCallback(async () => {
     const ctrl = controllerRef.current;
-    if (!ctrl) return;
-    if (session?.isNativePiP) {
-      await ctrl.exitNativePiP();
-      return;
-    }
-    if (isMiniPlayer) {
-      setIsMiniPlayer(false);
-      return;
-    }
-
-    // Try Native PiP if browser supports it; seamlessly fall back to In-Page Mini-Player
-    if (ctrl.isNativePiPSupported()) {
-      const res = await ctrl.enterNativePiP();
-      if (res.ok) {
-        if (res.note) flashPipNote(res.note);
-        return;
+    if (!ctrl || pipBusy.current) return;
+    const snap = ctrl.getSnapshot();
+    if (snap.status === 'idle' || snap.status === 'opening') return;
+    pipBusy.current = true;
+    try {
+      setActiveMenu(null);
+      if (snap.isNativePiP) return await ctrl.exitNativePiP();
+      if (isMiniPlayer) return setIsMiniPlayer(false);
+      if (ctrl.isNativePiPSupported()) {
+        const res = await ctrl.enterNativePiP();
+        if (ctrl !== controllerRef.current || ctrl.getSnapshot().sessionId !== snap.sessionId) return;
+        if (res.ok) {
+          if (res.note) flashPipNote(res.note);
+          return;
+        }
       }
-      if (res.note) flashPipNote(res.note);
+      setMagnifierPos(null);
+      setIsFullWindow(false);
+      setIsMiniPlayer(true);
+      announce('Browser PiP unavailable. Switched to mini-player.');
+    } finally {
+      pipBusy.current = false;
     }
-
-    setActiveMenu(null);
-    setMagnifierPos(null);
-    setIsFullWindow(false);
-    setIsMiniPlayer(true);
-    announce('Switched to Mini-Player');
-  }, [session?.isNativePiP, isMiniPlayer, flashPipNote, announce]);
+  }, [isMiniPlayer, flashPipNote, announce]);
 
   // Fullscreen with seamless Full-Window fallback (including Safari webkit fullscreen)
   const handleToggleFullscreen = useCallback(async () => {
@@ -3460,7 +3499,7 @@ export default function App() {
     if (isIdle || isMiniPlayer || isLocked || hasOpenOverlay) return;
     // Touch/pen gestures never fight mouse clicks, sliders, controls, or explicit Touch Magnifier mode
     if (e.pointerType === 'mouse') return;
-    if (prefs.video.magnifierEnabled && prefs.video.magnifierTouchMode) return;
+    if (lensActive && prefs.video.magnifierTouchMode) return;
     if (isGestureExcludedTarget(e.target)) return;
 
     const stage = videoBoxRef.current;
@@ -3530,7 +3569,7 @@ export default function App() {
         }
       }
       if (!isLocked) bumpActivity();
-      if (prefs.video.magnifierEnabled && !isLocked) {
+      if (lensActive && !isLocked) {
         setMagnifierPos({ x: e.clientX, y: e.clientY });
       }
       return;
@@ -4635,6 +4674,13 @@ export default function App() {
             y: miniDragY,
             scale: stageScalePulse,
           }}
+          onContextMenu={(e) => {
+            if (isIdle || isMiniPlayer || isLocked || hasOpenOverlay) return;
+            const target = e.target as HTMLElement;
+            if (target.closest('button, a, input, textarea, [role="slider"], [data-no-gesture]:not([data-testid="magnifier-touch-surface"])')) return;
+            e.preventDefault();
+            toggleLens({ x: e.clientX, y: e.clientY });
+          }}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={(e) => handleStagePointerEnd(e, true)}
@@ -5022,9 +5068,11 @@ export default function App() {
           />
 
           {/* Accurate Magnifier Lens (strictly z-15: above video & subtitles, below z-20/z-25 player chrome) */}
-          {!isMiniPlayer && !isLocked && session && (
+          {!isIdle && !isMiniPlayer && !isLocked && !activeMenu && session && (
             <MagnifierLens
-              enabled={prefs.video.magnifierEnabled}
+              showWidget={prefs.video.magnifierEnabled}
+              enabled={lensActive}
+              onToggle={() => toggleLens()}
               strength={prefs.video.magnifierStrength}
               diameter={prefs.video.magnifierDiameter}
               showBorder={prefs.video.magnifierShowBorder}
@@ -5038,12 +5086,6 @@ export default function App() {
               sourceIncludesColor={anime4kActive}
               getSource={() => controllerRef.current?.getActiveVideoSource() ?? null}
               onTouchPointerChange={setMagnifierPos}
-              onDismiss={() =>
-                setPrefs((p) => ({
-                  ...p,
-                  video: { ...p.video, magnifierEnabled: false },
-                }))
-              }
             />
           )}
 
@@ -5780,6 +5822,10 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onVolumeBoostChange={handleVolumeBoostChange}
           onLoudnessModeChange={handleLoudnessModeChange}
+          speechBoost={prefs.audio.speechBoost}
+          onSpeechBoostChange={(speechBoost) =>
+            setPrefs(p => ({ ...p, audio: { ...p.audio, speechBoost } }))
+          }
           onAudioDelayChange={(ms) => controllerRef.current?.setAudioDelayMs(ms)}
           onEqChange={handleEqChange}
           onSwitchToMoviEngine={() => {
@@ -5973,6 +6019,13 @@ export default function App() {
           onClose={handleCloseActiveMenu}
         />
       </OverlayShell>
+
+      {authNotice && (
+        <div role="status" className="fixed left-1/2 top-4 z-[80] -translate-x-1/2 flex items-center gap-3 w-[min(90vw,420px)] bg-[#0F172A] border border-white/15 rounded-xl p-3 text-sm shadow-xl">
+          {authNotice}
+          <button type="button" onClick={() => setAuthNotice('')} aria-label="Dismiss account notice" className="ml-auto p-2"><X className="w-4 h-4" /></button>
+        </div>
+      )}
 
       {/* Anime Tracking Menu */}
       <OverlayShell

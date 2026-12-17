@@ -1590,10 +1590,10 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
               <div>
                 <h3 className="text-sm font-medium text-[#F8FAFC] inline-flex items-center gap-1.5">
                   <Search className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  Magnifier lens
+                  Show magnifier widget
                 </h3>
                 <p className="text-xs text-[#94A3B8]">
-                  Follows pointer inside video frame; independent of full-frame Zoom.
+                  Tap the widget to toggle the lens. Drag it to move. Right-click the video even when the widget is hidden.
                 </p>
               </div>
               <button
@@ -1601,7 +1601,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                 role="switch"
                 data-testid="toggle-magnifier-switch"
                 aria-checked={videoPref.magnifierEnabled}
-                aria-label="Toggle magnifier lens"
+                aria-label="Show magnifier widget"
                 onClick={() =>
                   onUpdateVideoPref((prev) => ({
                     ...prev,

@@ -16,6 +16,7 @@ import {
   clampVolumeBoostPct,
   createDefaultEqSettings,
   normalizeLoudnessMode,
+  normalizeSpeechBoost,
 } from './audioLogic';
 import { migrateAnimeLook, NEUTRAL_COLOR_VALUES } from './colorPresetLogic';
 import { normalizeEpisodesViewMode } from './episodePosterLogic';
@@ -94,6 +95,7 @@ export function createDefaultPreferences(): PersistentPreferences {
       muted: false,
       volumeBoostPct: 100,
       loudnessMode: 'off',
+      speechBoost: 'off',
       eq: createDefaultEqSettings(),
       visualizerEnabled: true,
     },
@@ -117,11 +119,11 @@ export function createDefaultPreferences(): PersistentPreferences {
       anime4kQuality: 'mid',
       customPresets: [],
       fpsOverlay: false,
-      magnifierEnabled: false,
+      magnifierEnabled: true,
       magnifierStrength: 2.2,
       magnifierDiameter: 168,
       magnifierShowBorder: true,
-      magnifierTouchMode: false,
+      magnifierTouchMode: true,
       playbackRate: 1,
       showSkipCues: true,
       autoSkipIntroDetection: true,
@@ -240,6 +242,7 @@ export function loadPreferences(): PersistentPreferences {
       volumeBoostPct: clampVolumeBoostPct(
         savedAudio.volumeBoostPct ?? defaults.audio.volumeBoostPct
       ),
+      speechBoost: normalizeSpeechBoost(savedAudio.speechBoost),
       loudnessMode: normalizeLoudnessMode(
         savedAudio.loudnessMode ?? defaults.audio.loudnessMode
       ),

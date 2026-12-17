@@ -121,6 +121,7 @@ export class JassubSubtitleEngine {
       this.status = 'libass-wasm';
       return true;
     } catch (err) {
+      if (seq !== this.initSeq) return false;
       this.lastError = err instanceof Error ? err.message : 'Failed to initialize libass WebAssembly';
       this.status = 'unavailable';
       await this.disposeInstance();
@@ -179,6 +180,7 @@ export class JassubSubtitleEngine {
   }
 
   async clear(): Promise<void> {
+    this.initSeq += 1;
     this.activeScript = null;
     this.status = 'off';
     await this.disposeInstance();
@@ -189,6 +191,8 @@ export class JassubSubtitleEngine {
     this.instance = null;
     this.status = 'off';
     this.renderInFlight = false;
+    const canvas = this.canvas;
+    this.canvas = null;
     if (inst) {
       try {
         await inst.destroy();
@@ -196,13 +200,7 @@ export class JassubSubtitleEngine {
         // Ignore teardown errors
       }
     }
-    if (this.canvas) {
-      this.canvas.remove();
-      this.canvas = null;
-    }
-    if (this.container) {
-      this.container.innerHTML = '';
-    }
+    canvas?.remove();
   }
 
   async destroy(): Promise<void> {

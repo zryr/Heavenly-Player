@@ -240,3 +240,58 @@ export function completeBasicSubtitleFadeOut(
   };
 }
 
+
+/** Modify dialogue events only. Never rewrite a shared style or move the libass canvas. */
+export function styleAssDialogue(script: string, appearance: SubtitleAppearanceSettings): string {
+  const { position, fontScalePct } = normalizeSubtitleAppearance(appearance);
+  if (position === 'standard' && fontScalePct === 100) return script;
+  const height = Number(script.match(/^PlayResY:\s*(\d+)/im)?.[1]) || 288;
+  const styles = new Map<string, { size: number; margin: number }>();
+  let section = '';
+  let fields: string[] = [];
+  return script.replace(/[^\r\n]+/g, line => {
+    const heading = line.trim().match(/^\[(.+)\]$/);
+    if (heading) {
+      section = heading[1].toLowerCase();
+      fields = [];
+      return line;
+    }
+    const match = line.match(/^(\s*(format|style|dialogue):\s*)(.*)$/i);
+    if (!match) return line;
+    const kind = match[2].toLowerCase();
+    const values = match[3].split(',');
+    if (kind === 'format') {
+      fields = values.map(v => v.trim().toLowerCase());
+      return line;
+    }
+    const get = (name: string) => values[fields.indexOf(name)]?.trim() ?? '';
+    if (kind === 'style' && /^v4\+? styles$/.test(section)) {
+      const name = get('name').toLowerCase();
+      if (Number(get('alignment')) === 2 && Number(get('fontsize')) > 0) {
+        styles.set(name, { size: Number(get('fontsize')), margin: Number(get('marginv')) || 0 });
+      }
+      return line;
+    }
+    if (section !== 'events' || kind !== 'dialogue' || fields.at(-1) !== 'text' ||
+        values.length < fields.length || !fields.includes('marginv') || get('effect')) return line;
+    const name = get('style').toLowerCase().replace(/^\*/, '');
+    const style = styles.get(name);
+    const textIndex = fields.length - 1;
+    const text = values.slice(textIndex).join(',');
+    if (!style || /sign|title|on.?screen|typeset|song|kara|lyric|credit|logo|caption|insert|effect|(?:^|\W)(?:op|ed|fx|ts)(?:$|\W)/i.test(name + ' ' + get('name'))) return line;
+    // Leave positioned, animated, drawn, karaoke and re-aligned typesetting alone.
+    if (/\{[^}]*\\(?:pos|move|org|i?clip|an?\d|p\d|[kf]?[kK]|t\(|fr[xyz]?[-\d]|r)/i.test(text)) return line;
+    if (position !== 'standard') {
+      const margin = Number(get('marginv')) || style.margin;
+      const offset = position === 'raised' ? 0.075 : -0.035;
+      values[fields.indexOf('marginv')] = String(Math.max(1, Math.round(margin + height * offset)));
+    }
+    if (fontScalePct !== 100) {
+      const scaled = (size: number) => Math.max(1, Math.round(size * fontScalePct / 100));
+      const adjusted = text.replace(/\{[^}]*\}/g, block =>
+        block.replace(/\\fs(\d+(?:\.\d+)?)/gi, (_, n) => '\\fs' + scaled(Number(n))));
+      values.splice(textIndex, values.length, '{\\fs' + scaled(style.size) + '}' + adjusted);
+    }
+    return match[1] + values.join(',');
+  });
+}

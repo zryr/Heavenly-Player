@@ -1,3 +1,6 @@
+import { styleAssDialogue } from './subtitleStyleLogic';
+import { levelerGain, speechBands } from './audioLogic';
+import { buildMalAuth, completeMalAuth } from './animeTracker';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5208,3 +5211,60 @@ test('storage loaders, thumbnail pruner, and episode poster resolver survive mal
 });
 
 
+
+test('libass adjustments affect ordinary bottom dialogue only and never accumulate', () => {
+  const header = [
+    '[Script Info]', 'PlayResY: 720', '[V4+ Styles]', 'Format: Name,Fontsize,Alignment,MarginV',
+    'Style: Default,40,2,35', 'Style: Sign,40,2,35', 'Style: Top,40,8,35',
+    '[Events]', 'Format: Layer,Style,Name,MarginV,Effect,Text',
+  ];
+  const protectedCues = [
+    'Dialogue: 0,Default,,0,,{\\pos(20,40)}Notice',
+    'Dialogue: 0,Default,,0,,{\\move(0,1,4,6)}Store',
+    'Dialogue: 0,Default,,0,,{\\an8}Location',
+    'Dialogue: 0,Sign,,0,,Translated sign',
+    'Dialogue: 0,Top,,0,,Top text',
+    'Dialogue: 0,Default,,0,,{\\k80}Song',
+  ];
+  const input = [...header, 'Dialogue: 0,Default,,0,,Hello, world', ...protectedCues].join('\r\n');
+  assert.equal(styleAssDialogue(input, DEFAULT_SUBTITLE_APPEARANCE), input);
+  const adjusted = styleAssDialogue(input, { ...DEFAULT_SUBTITLE_APPEARANCE, fontScalePct: 125, position: 'raised' });
+  assert.equal(adjusted, input.replace('0,,Hello', '89,,{\\fs50}Hello'));
+  assert.ok(styleAssDialogue(input, { ...DEFAULT_SUBTITLE_APPEARANCE, position: 'low' }).includes('10,,Hello'));
+});
+
+test('Speech EQ preserves manual bands, normalization respects silence and user volume', () => {
+  const eq = { bypass: false, preset: 'flat' as const, bands: [0, 0, 0, 0, 0] as [number, number, number, number, number] };
+  assert.equal(speechBands(eq, 'off', 'off'), eq);
+  assert.ok(speechBands(eq, 'strong', 'voice').bands[0] < 0);
+  assert.ok(speechBands(eq, 'clear', 'off').bands[3] > speechBands(eq, 'light', 'off').bands[3]);
+  assert.deepEqual(eq.bands, [0, 0, 0, 0, 0]);
+  assert.equal(levelerGain(0, 1), 1);
+  assert.equal(levelerGain(0.04, 0.5), levelerGain(0.08, 1));
+  assert.ok(levelerGain(0.04, 1) > 1 && levelerGain(0.4, 1) < 1);
+  for (const mode of ['leveler', 'drc', 'strong', 'voice'] as const) {
+    assert.equal(computeMasterAudioBusParams(eq, 100, mode).loudnessMode, mode);
+  }
+});
+
+test('MAL callback binds connector, client, redirect and one-time state before exchanging a code', async () => {
+  const origin = 'https://player.example.org/';
+  const config = { clientId: 'id', connectorUrl: 'https://connector.example.org', enabled: false, connected: false };
+  const { pending } = buildMalAuth('id', config.connectorUrl, origin);
+  assert.throws(() => buildMalAuth('id', 'http://other.example.org', origin));
+  const callback = new URL(origin + '?code=sample&state=' + pending.state);
+  await assert.rejects(completeMalAuth({ ...pending, state: 'wrong' }, config, callback));
+  await assert.rejects(completeMalAuth({ ...pending, started: 0 }, config, callback));
+  await assert.rejects(completeMalAuth(pending, { ...config, connectorUrl: 'https://other.example.org' }, callback));
+  const oldFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, config.connectorUrl + '/api/mal/token');
+      assert.equal(JSON.parse(String(opts?.body)).code_verifier, pending.verifier);
+      return Response.json({ access_token: 'mock', expires_in: 600 });
+    };
+    assert.equal((await completeMalAuth(pending, config, callback)).connected, true);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
