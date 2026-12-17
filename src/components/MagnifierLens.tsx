@@ -1,7 +1,75 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { computeMagnifierSample, type Rect2D } from '../lib/magnifierLogic';
 import type { VideoFitMode } from '../types/player';
+
+const POSITION_KEY = 'hp_lens_position_v1';
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+
+function LensWidget({ active, strength, onToggle }: {
+  active: boolean;
+  strength: number;
+  onToggle: () => void;
+}) {
+  const [pos, setPos] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null');
+      if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+        return { x: clamp(saved.x), y: clamp(saved.y) };
+      }
+    } catch { /* Private browsing can disable storage. */ }
+    return { x: 0.92, y: 0.23 };
+  });
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppress = useRef(false);
+  return (
+    <div className="absolute inset-3 z-40 pointer-events-none">
+      <button
+        type="button"
+        data-no-gesture="true"
+        data-testid="magnifier-widget"
+        aria-label="Magnifier"
+        aria-pressed={active}
+        title="Toggle magnifier · Drag to move · Right-click the video to toggle"
+        className={`absolute pointer-events-auto touch-none select-none cursor-grab active:cursor-grabbing flex gap-1.5 items-center justify-center min-w-[88px] h-11 rounded-full border bg-[#030712]/55 text-xs font-medium opacity-50 hover:opacity-100 focus-visible:opacity-100 active:opacity-100 transition-opacity ${active ? 'text-[#7DD3FC] border-[#38BDF8]/80' : 'text-white border-white/30'}`}
+        style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%`, transform: `translate(${-100 * pos.x}%, ${-100 * pos.y}%)` }}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || e.button !== 0) return;
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+          suppress.current = false;
+        }}
+        onPointerMove={(e) => {
+          e.stopPropagation();
+          const d = drag.current;
+          if (!d || d.id !== e.pointerId) return;
+          if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+          d.moved = suppress.current = true;
+          const el = e.currentTarget;
+          const dx = (e.clientX - d.x) / Math.max(1, el.parentElement!.clientWidth - el.offsetWidth);
+          const dy = (e.clientY - d.y) / Math.max(1, el.parentElement!.clientHeight - el.offsetHeight);
+          d.x = e.clientX;
+          d.y = e.clientY;
+          setPos(p => ({ x: clamp(p.x + dx), y: clamp(p.y + dy) }));
+        }}
+        onLostPointerCapture={() => {
+          if (drag.current?.moved) {
+            try { localStorage.setItem(POSITION_KEY, JSON.stringify(pos)); } catch { /* Session only */ }
+          }
+          drag.current = null;
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!suppress.current || e.detail === 0) onToggle();
+          suppress.current = false;
+        }}
+      >
+        <Search className="w-4 h-4" />{active ? `${strength.toFixed(1)}×` : 'Off'}
+      </button>
+    </div>
+  );
+}
 
 interface MagnifierLensProps {
   enabled: boolean;
@@ -20,7 +88,8 @@ interface MagnifierLensProps {
   sourceIncludesColor: boolean;
   getSource: () => HTMLVideoElement | HTMLCanvasElement | null;
   onTouchPointerChange?: (pos: { x: number; y: number } | null) => void;
-  onDismiss: () => void;
+  showWidget: boolean;
+  onToggle: () => void;
 }
 
 /**
@@ -45,7 +114,8 @@ export const MagnifierLens: React.FC<MagnifierLensProps> = ({
   sourceIncludesColor,
   getSource,
   onTouchPointerChange,
-  onDismiss,
+  showWidget,
+  onToggle,
 }) => {
   const lensCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [measuredStage, setMeasuredStage] = useState<Rect2D | null>(null);
@@ -196,13 +266,13 @@ export const MagnifierLens: React.FC<MagnifierLensProps> = ({
     rotationDeg,
   ]);
 
-  if (!enabled) return null;
+  if (!enabled && !showWidget) return null;
 
   return (
     <>
       {/* Explicit Touch Lens capture layer (only mounted when touchMode is explicitly enabled,
           so normal touch hold-to-speed and swipe gestures are never disturbed) */}
-      {touchMode && (
+      {enabled && touchMode && (
         <div
           data-testid="magnifier-touch-surface"
           data-no-gesture="true"
@@ -226,27 +296,7 @@ export const MagnifierLens: React.FC<MagnifierLensProps> = ({
         />
       )}
 
-      {/* Subtle status & dismiss chip (sits below top bar buttons, clears immediately on Dismiss) */}
-      <div
-        data-no-gesture="true"
-        className="absolute top-16 left-1/2 -translate-x-1/2 z-25 flex items-center gap-2 rounded-lg bg-[#0F172A]/92 backdrop-blur-md border border-[rgba(186,230,253,0.18)] px-3 py-1 text-xs text-[#F8FAFC] shadow-lg"
-      >
-        <span className="font-mono tabular-nums text-[#38BDF8] font-medium">
-          {strength.toFixed(1)}×
-        </span>
-        <span className="text-[#CBD5E1]">
-          {touchMode ? 'Touch lens — drag on video' : 'Magnifier'}
-        </span>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Turn off magnifier"
-          className="ml-1 min-h-[28px] px-2 rounded-md bg-[#1E293B] hover:bg-[#38BDF8]/20 text-xs font-medium text-[#F8FAFC] inline-flex items-center gap-1 transition-colors"
-        >
-          <X className="w-3.5 h-3.5" />
-          Off
-        </button>
-      </div>
+      {showWidget && <LensWidget active={enabled} strength={strength} onToggle={onToggle} />}
 
       {/* The Magnifier Lens itself: strictly z-15 (above video/libass, below z-20/z-25 player chrome) */}
       {samplePlan && samplePlan.visible && (

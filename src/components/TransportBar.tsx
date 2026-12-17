@@ -232,7 +232,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       {/* Soft non-blurred atmospheric edge scrim underneath the frosted transport deck */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#030712]/72 via-[#030712]/28 to-transparent transition-opacity duration-300 ease-out ${
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#030712]/45 via-[#030712]/12 to-transparent transition-opacity duration-300 ease-out ${
           effectiveVisible ? 'opacity-100' : 'opacity-0'
         } ${suppressed ? 'invisible' : ''}`}
       />
@@ -293,10 +293,10 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               onFocusWithinChange?.(false);
             }
           }}
-          className={`relative rounded-2xl bg-[#070E1D]/76 border border-[rgba(186,230,253,0.14)] px-3 sm:px-4 pt-1.5 pb-2 will-change-transform ${
+          className={`relative rounded-2xl bg-[#070E1D]/55 border border-[rgba(186,230,253,0.14)] px-3 sm:px-4 pt-1.5 pb-2 will-change-transform ${
             suppressed
               ? 'shadow-none'
-              : 'backdrop-blur-xl shadow-[0_16px_44px_rgba(3,7,18,0.72),inset_0_1px_0_rgba(186,230,253,0.10)]'
+              : 'backdrop-blur-md shadow-[0_12px_32px_rgba(3,7,18,0.42),inset_0_1px_0_rgba(186,230,253,0.10)]'
           } ${effectiveVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}
         >
           {/* Seek bar row */}

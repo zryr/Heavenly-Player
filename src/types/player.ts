@@ -248,7 +248,8 @@ export interface SubtitlePreference {
   appearance: SubtitleAppearanceSettings;
 }
 
-export type AudioLoudnessMode = 'off' | 'dialogue' | 'night';
+export type AudioLoudnessMode = 'off' | 'dialogue' | 'night' | 'leveler' | 'drc' | 'strong' | 'voice';
+export type SpeechBoost = 'off' | 'light' | 'clear' | 'strong';
 
 export interface AudioPreference {
   preferredLanguage: string | null;
@@ -256,6 +257,7 @@ export interface AudioPreference {
   muted: boolean;
   volumeBoostPct: number; // 100 to 200
   loudnessMode: AudioLoudnessMode;
+  speechBoost: SpeechBoost;
   eq: AudioEqSettings;
   visualizerEnabled: boolean;
 }

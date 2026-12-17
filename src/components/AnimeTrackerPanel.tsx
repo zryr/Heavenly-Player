@@ -8,7 +8,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import { sanitizeRemotePosterUrl } from '../lib/animeEpisodePosterLogic';
-import { buildAniListAuthUrl } from '../lib/animeTracker';
+import { buildAniListAuthUrl, buildMalAuth } from '../lib/animeTracker';
 import type {
   AnimeCandidate,
   AnimeProviderId,
@@ -151,6 +151,18 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
     setShowPicker(false);
   };
 
+  const [authError, setAuthError] = useState('');
+  const redirect = window.location.origin + window.location.pathname;
+  const startMal = () => {
+    try {
+      const auth = buildMalAuth(providers.mal.clientId ?? '', providers.mal.connectorUrl ?? '', redirect);
+      window.sessionStorage.setItem('hp_mal_auth', JSON.stringify(auth.pending));
+      window.location.assign(auth.url);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Check browser storage and connector settings.');
+    }
+  };
+
   const handleStartAniListOAuth = () => {
     const cid = providers.anilist.clientId?.trim();
     if (!cid) return;
@@ -159,7 +171,8 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
       window.sessionStorage.setItem('hp_anilist_oauth_state', state);
       window.sessionStorage.setItem('hp_anilist_oauth_origin', window.location.origin);
     } catch {
-      // Ignore storage failures
+      setAuthError('Allow session storage before signing in.');
+      return;
     }
     window.location.assign(url);
   };
@@ -223,6 +236,19 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
       {/* Optional OAuth Connection Config */}
       {showAuthConfig && (
         <section className="rounded-lg bg-[#0B1120] border border-[rgba(186,230,253,0.12)] p-3 space-y-3 text-xs">
+          <details className="rounded-xl bg-[#1E293B]/60 p-3 text-[#CBD5E1] leading-relaxed" open={!providers.anilist.connected && !providers.mal.connected}>
+            <summary className="cursor-pointer text-[#BAE6FD] font-medium">How to connect and sync</summary>
+            <p className="mt-2">Use this exact redirect URL for either service.</p>
+            <code className="select-all break-all block rounded bg-[#030712]/65 p-2 my-1">{redirect}</code>
+            <ol className="list-decimal pl-4 space-y-2 mt-2">
+              <li><a className="text-[#7DD3FC] underline" target="_blank" rel="noopener noreferrer" href="https://anilist.co/settings/developer">AniList developer settings</a> — create a client with this URL, paste its numeric client ID below, then sign in.</li>
+              <li><a className="text-[#7DD3FC] underline" target="_blank" rel="noopener noreferrer" href="https://myanimelist.net/apiconfig">MyAnimeList app settings</a> — register a web app and set the same redirect. Follow the <a href="https://github.com/zryr/Heavenly-Player#optional-oauth-configuration-anilist--myanimelist" target="_blank" rel="noopener noreferrer" className="text-[#7DD3FC] underline">connector guide</a>. Enter its HTTPS URL and the client ID below. Keep secrets on your server.</li>
+              <li>Approve access, then reopen your video. Check for Connected, search for the show and confirm the correct season and episode. Choose the AniList result when linking both services.</li>
+              <li>Confirm Watched at the end to update progress. Check each provider’s status and use Retry if needed.</li>
+            </ol>
+            <p className="mt-2">Sign-in leaves this page. Tokens stay in this browser between visits. Disconnect on shared devices.</p>
+          </details>
+          {authError && <p role="alert" className="text-amber-200">{authError}</p>}
           {isProxied && (
             <p className="text-amber-200 bg-amber-500/12 border border-amber-400/25 rounded-md p-2">
               Open Heavenly Player on its directly hosted HTTPS origin before signing into AniList or MAL.
@@ -299,15 +325,28 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
               <code className="font-mono text-[#BAE6FD]">connectors/mal-oauth-proxy</code>.
             </p>
             <input
+              type="text"
+              aria-label="MyAnimeList client ID"
+              placeholder="MyAnimeList client ID"
+              value={providers.mal.clientId ?? ''}
+              onChange={e => onUpdateProvider('mal', p => ({ ...p, clientId: e.target.value, connected: false, accessToken: undefined, expiresAt: undefined }))}
+              className="w-full h-9 px-2.5 rounded-md bg-[#030712]/70 border border-white/15 text-[#F8FAFC]"
+            />
+            <input
               type="url"
               value={providers.mal.connectorUrl ?? ''}
               onChange={(e) =>
-                onUpdateProvider('mal', (p) => ({ ...p, connectorUrl: e.target.value }))
+                onUpdateProvider('mal', (p) => ({ ...p, connectorUrl: e.target.value, connected: false, accessToken: undefined, expiresAt: undefined }))
               }
               placeholder="https://your-mal-connector.example.com"
               aria-label="MyAnimeList connector URL"
               className="w-full h-9 px-2.5 rounded-md bg-[#030712]/70 border border-[rgba(186,230,253,0.14)] text-[#F8FAFC] placeholder:text-[#64748B]"
             />
+            <p className="text-amber-200">Use only a connector you trust. It receives your account token.</p>
+            <button type="button" onClick={startMal} disabled={isProxied || !providers.mal.clientId?.trim() || !providers.mal.connectorUrl?.trim()}
+              className="min-h-9 rounded-md px-3 text-[#BAE6FD] bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 disabled:opacity-40">
+              Sign in with MyAnimeList
+            </button>
           </div>
         </section>
       )}

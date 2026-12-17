@@ -10,6 +10,7 @@ import {
   clampVolumeBoostPct,
   createDefaultEqSettings,
   normalizeLoudnessMode,
+  normalizeSpeechBoost,
 } from './audioLogic';
 import { normalizeBookmarkTags } from './bookmarkLogic';
 import { sanitizeBookmarkNote } from './bookmarkMarkdown';
@@ -232,6 +233,7 @@ export function parsePlayerProfileBackup(rawText: string): ParsedProfileBackupRe
       volumeBoostPct: clampVolumeBoostPct(
         savedAudio.volumeBoostPct ?? defaults.audio.volumeBoostPct
       ),
+      speechBoost: normalizeSpeechBoost(savedAudio.speechBoost),
       loudnessMode: normalizeLoudnessMode(savedAudio.loudnessMode ?? defaults.audio.loudnessMode),
       eq: {
         ...normalizedEqDefaults,

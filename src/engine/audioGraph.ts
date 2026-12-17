@@ -3,8 +3,10 @@ import {
   computeMasterAudioBusParams,
   EQ_FREQUENCIES,
   normalizeLoudnessMode,
+  speechBands,
+  levelerGain,
 } from '../lib/audioLogic';
-import type { AudioEqSettings, AudioLoudnessMode } from '../types/player';
+import type { AudioEqSettings, AudioLoudnessMode, SpeechBoost } from '../types/player';
 
 interface MoviAudioRendererInternal {
   audioContext: AudioContext | null;
@@ -45,6 +47,10 @@ export class AudioGraphController {
     preset: 'flat',
     bands: [0, 0, 0, 0, 0],
   };
+  private speechBoost: SpeechBoost = 'off';
+  private meter: AnalyserNode | null = null;
+  private levelGain: GainNode | null = null;
+  private meterTimer?: number;
   private volumeBoostPct = 100;
   private loudnessMode: AudioLoudnessMode = 'off';
   private audioDelayMs = 0;
@@ -134,6 +140,7 @@ export class AudioGraphController {
    */
   attachToNativeVideo(videoEl: HTMLVideoElement): boolean {
     if (
+      this.nativeSourceNode?.context === this.context &&
       this.nativeVideoEl === videoEl &&
       this.context &&
       this.filters.length === 5 &&
@@ -156,7 +163,7 @@ export class AudioGraphController {
         return false;
       }
 
-      const ctx = this.context && this.nativeVideoEl === videoEl ? this.context : new AudioCtx();
+      const ctx = this.nativeSourceNode ? this.nativeSourceNode.context as AudioContext : new AudioCtx();
       this.context = ctx;
       this.nativeVideoEl = videoEl;
 
@@ -199,6 +206,11 @@ export class AudioGraphController {
       preset: eq.preset,
       bands: [...eq.bands] as [number, number, number, number, number],
     };
+    this.applyMasterBusParameters();
+  }
+
+  setSpeechBoost(boost: SpeechBoost): void {
+    this.speechBoost = boost;
     this.applyMasterBusParameters();
   }
 
@@ -245,7 +257,12 @@ export class AudioGraphController {
     for (let i = 0; i < this.filters.length - 1; i++) {
       this.filters[i].connect(this.filters[i + 1]);
     }
-    this.filters[this.filters.length - 1].connect(this.boostGain);
+    this.levelGain = ctx.createGain();
+    this.meter = ctx.createAnalyser();
+    this.meter.fftSize = 4096;
+    this.filters[this.filters.length - 1].connect(this.meter);
+    this.meter.connect(this.levelGain);
+    this.levelGain.connect(this.boostGain);
     this.boostGain.connect(this.compressor);
     this.compressor.connect(this.analyser);
   }
@@ -254,8 +271,10 @@ export class AudioGraphController {
     if (!this.context || !this.preGain || this.filters.length !== 5) return;
     const now = this.context.currentTime;
     const tau = 0.025;
+    const eq = speechBands(this.currentEq, this.speechBoost, this.loudnessMode);
+    this.syncLeveler();
     const bus = computeMasterAudioBusParams(
-      this.currentEq,
+      eq,
       this.volumeBoostPct,
       this.loudnessMode
     );
@@ -263,7 +282,7 @@ export class AudioGraphController {
     this.preGain.gain.setTargetAtTime(bus.preGainLinear, now, tau);
 
     for (let i = 0; i < this.filters.length; i++) {
-      const targetDb = this.currentEq.bypass ? 0 : this.currentEq.bands[i];
+      const targetDb = eq.bypass ? 0 : eq.bands[i];
       this.filters[i].gain.setTargetAtTime(targetDb, now, tau);
     }
 
@@ -280,6 +299,32 @@ export class AudioGraphController {
     }
   }
 
+  private syncLeveler(): void {
+    const ctx = this.context;
+    const gain = this.levelGain?.gain;
+    const meter = this.meter;
+    if (!ctx || !gain || !meter) return;
+    if (this.loudnessMode !== 'leveler') {
+      if (this.meterTimer !== undefined) {
+        window.clearInterval(this.meterTimer);
+        this.meterTimer = undefined;
+        gain.setTargetAtTime(1, ctx.currentTime, 0.08);
+      }
+      return;
+    }
+    if (this.meterTimer !== undefined) return;
+    const data = new Float32Array(meter.fftSize);
+    this.meterTimer = window.setInterval(() => {
+      if (ctx.state !== 'running') return;
+      meter.getFloatTimeDomainData(data);
+      let energy = 0;
+      for (const x of data) energy += x * x;
+      const volume = this.moviRenderer?.gainNode?.gain.value ?? this.nativeVideoEl?.volume ?? 1;
+      const target = levelerGain(Math.sqrt(energy / data.length), volume);
+      gain.setTargetAtTime(target, ctx.currentTime, target < gain.value ? 0.12 : 1.2);
+    }, 100);
+  }
+
   private applyNativeDelay(): void {
     if (!this.nativeDelayNode || !this.context) return;
     const clampedSec = Math.max(0, Math.min(2.0, this.audioDelayMs / 1000));
@@ -287,6 +332,12 @@ export class AudioGraphController {
   }
 
   private teardownFilterNodes(): void {
+    window.clearInterval(this.meterTimer);
+    this.meterTimer = undefined;
+    this.meter?.disconnect();
+    this.levelGain?.disconnect();
+    this.meter = null;
+    this.levelGain = null;
     try {
       this.preGain?.disconnect();
       this.nativeDelayNode?.disconnect();
@@ -331,8 +382,8 @@ export class AudioGraphController {
     } catch {
       // Ignore
     }
-    if (this.context && this.nativeVideoEl) {
-      this.context.close().catch(() => {});
+    if (this.nativeSourceNode) {
+      (this.nativeSourceNode.context as AudioContext).close().catch(() => {});
     }
     this.nativeSourceNode = null;
     this.nativeVideoEl = null;

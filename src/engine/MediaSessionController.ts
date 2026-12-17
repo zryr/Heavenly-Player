@@ -26,6 +26,7 @@ import type {
   Anime4KQuality,
   AudioEqSettings,
   AudioLoudnessMode,
+  SpeechBoost,
   EmbeddedFontAsset,
   EngineKind,
   MediaAudioTrack,
@@ -41,6 +42,7 @@ import type {
 import { Anime4KWebGl2Processor } from './anime4kPipeline';
 import { AudioGraphController } from './audioGraph';
 import { extractLocalMp4Chapters } from './chapterReader';
+import { DEFAULT_SUBTITLE_APPEARANCE, styleAssDialogue } from '../lib/subtitleStyleLogic';
 import { JassubSubtitleEngine } from './jassubBridge';
 import { extractMkvSubtitlesAndFonts, type ExtractedMkvSubTrack } from './mkvAttachmentReader';
 
@@ -213,6 +215,9 @@ export class MediaSessionController {
   private subtitleDelayMs = 0;
   private audioDelayMs = 0;
   private libassEnabled = true;
+  private subtitleAppearance = DEFAULT_SUBTITLE_APPEARANCE;
+  private originalAss: string | null = null;
+  private restyleTimer?: number;
   private anime4kMode: Anime4KMode = 'off';
   private anime4kQuality: Anime4KQuality = 'mid';
   private visualColor: Omit<VideoColorSettings, 'preset'> = { ...NEUTRAL_COLOR_VALUES };
@@ -220,6 +225,8 @@ export class MediaSessionController {
 
   // Native PiP state (single video-only mirror for MoviPlayer canvas; never duplicates audio)
   private isNativePiP = false;
+  private pipAttempt = 0;
+  private pipListeners: AbortController | null = null;
   private canvasPipVideo: HTMLVideoElement | null = null;
   private canvasPipStream: MediaStream | null = null;
 
@@ -2016,6 +2023,10 @@ export class MediaSessionController {
     this.emitSnapshot();
   }
 
+  setSpeechBoost(boost: SpeechBoost): void {
+    this.audioGraph.setSpeechBoost(boost);
+  }
+
   setAudioDynamics(boostPct: number, loudnessMode: AudioLoudnessMode): void {
     this.volumeBoostPct = boostPct;
     this.loudnessMode = loudnessMode;
@@ -2039,7 +2050,26 @@ export class MediaSessionController {
 
   /* ========================== SUBTITLES & LIBASS ========================== */
 
+  setSubtitleAppearance(next: typeof DEFAULT_SUBTITLE_APPEARANCE): void {
+    const previous = this.subtitleAppearance;
+    this.subtitleAppearance = next;
+    if (previous.fontScalePct === next.fontScalePct && previous.position === next.position) return;
+    window.clearTimeout(this.restyleTimer);
+    if (!this.originalAss) return;
+    this.restyleTimer = window.setTimeout(async () => {
+      const raw = this.originalAss;
+      if (!raw || !this.libassEnabled) return;
+      await this.jassub.loadScript(styleAssDialogue(raw, this.subtitleAppearance), this.embeddedFonts,
+        this.videoWidth || 1280, this.videoHeight || 720);
+      if (raw !== this.originalAss) return;
+      this.syncSubtitlesAtTime(this.currentTime, true);
+      this.emitSnapshot();
+    }, 180);
+  }
+
   async selectSubtitleTrack(trackId: string | null, initialOffsetMs = 0): Promise<void> {
+    this.originalAss = null;
+    window.clearTimeout(this.restyleTimer);
     const seq = this.sessionId;
     this.activeSubtitleTrackId = trackId;
     this.subtitleDelayMs = initialOffsetMs;
@@ -2105,7 +2135,7 @@ export class MediaSessionController {
       }
     }
 
-    if (seq !== this.sessionId) return;
+    if (seq !== this.sessionId || trackId !== this.activeSubtitleTrackId) return;
     this.allCues = cues;
 
     // Load into JASSUB when libass is enabled
@@ -2115,8 +2145,9 @@ export class MediaSessionController {
           ? rawContent
           : cuesToAssScript(cues, track.label);
 
+      this.originalAss = assScript;
       await this.jassub.loadScript(
-        assScript,
+        styleAssDialogue(assScript, this.subtitleAppearance),
         this.embeddedFonts,
         this.videoWidth || 1280,
         this.videoHeight || 720
@@ -2241,7 +2272,7 @@ export class MediaSessionController {
           v.webkitSupportsPresentationMode?.('picture-in-picture')
       );
     }
-    const canvas = this.getActiveVideoSource();
+    const canvas = this.getRawVideoSource();
     if (
       canvas instanceof HTMLCanvasElement &&
       doc.pictureInPictureEnabled &&
@@ -2253,121 +2284,99 @@ export class MediaSessionController {
   }
 
   async enterNativePiP(): Promise<{ ok: boolean; note?: string }> {
-    const doc = document as Document & {
-      pictureInPictureElement?: Element | null;
-      pictureInPictureEnabled?: boolean;
+    const attempt = ++this.pipAttempt;
+    const source = this.getRawVideoSource();
+    if (!source) return { ok: false };
+    this.pipListeners?.abort();
+    this.pipListeners = new AbortController();
+    const { signal } = this.pipListeners;
+    const video = (source instanceof HTMLVideoElement ? source : document.createElement('video')) as
+      HTMLVideoElement & {
+        webkitPresentationMode?: string;
+        webkitSupportsPresentationMode?: (mode: string) => boolean;
+        webkitSetPresentationMode?: (mode: string) => void;
+      };
+    const finish = () => {
+      if (attempt !== this.pipAttempt) return;
+      this.pipAttempt++;
+      this.pipListeners?.abort();
+      this.cleanupCanvasPiP();
+      this.isNativePiP = false;
+      this.emitSnapshot();
     };
-    if (doc.pictureInPictureElement) {
+    let timer: number | undefined;
+    try {
+      if (source instanceof HTMLCanvasElement) {
+        // Mirror the stable decoder canvas. Changing upscalers must not freeze the PiP stream.
+        this.cleanupCanvasPiP();
+        this.canvasPipStream = source.captureStream(30);
+        this.canvasPipVideo = video;
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = this.canvasPipStream;
+        video.setAttribute('aria-hidden', 'true');
+        video.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none';
+        document.body.appendChild(video);
+        await Promise.race([
+          video.play(),
+          new Promise<never>((_, reject) => {
+            timer = window.setTimeout(() => reject(new Error('No live canvas frames')), 2000);
+          }),
+        ]);
+        if (signal.aborted) return { ok: false };
+        this.canvasPipStream?.getVideoTracks()[0]?.addEventListener('ended', finish, { signal });
+      }
+      video.addEventListener('leavepictureinpicture', finish, { signal });
+      video.addEventListener('webkitpresentationmodechanged', () => {
+        if (video.webkitPresentationMode !== 'picture-in-picture') finish();
+      }, { signal });
+      if (document.pictureInPictureElement !== video && video.webkitPresentationMode !== 'picture-in-picture') {
+        if (document.pictureInPictureEnabled && video.requestPictureInPicture && video.readyState > 0) {
+          await video.requestPictureInPicture();
+        } else if (video.webkitSupportsPresentationMode?.('picture-in-picture') && video.webkitSetPresentationMode) {
+          video.webkitSetPresentationMode('picture-in-picture');
+        } else {
+          throw new Error('Picture-in-Picture unavailable');
+        }
+      }
+      if (signal.aborted) {
+        if (document.pictureInPictureElement === video && !this.isNativePiP) {
+          await document.exitPictureInPicture().catch(() => {});
+        }
+        return { ok: false };
+      }
       this.isNativePiP = true;
       this.emitSnapshot();
-      return { ok: true };
+      return { ok: true, note: 'Picture-in-Picture shows the original video. Styled subtitles and filters stay in this tab.' };
+    } catch {
+      finish();
+      return { ok: false, note: 'Browser PiP unavailable. Using the in-page mini-player.' };
+    } finally {
+      window.clearTimeout(timer);
     }
-
-    if (this.engine === 'native' && this.nativeVideo) {
-      const v = this.nativeVideo as HTMLVideoElement & {
-        requestPictureInPicture?: () => Promise<PictureInPictureWindow>;
-        webkitSetPresentationMode?: (mode: string) => void;
-        webkitSupportsPresentationMode?: (mode: string) => boolean;
-      };
-      try {
-        if (doc.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') {
-          await v.requestPictureInPicture();
-          this.isNativePiP = true;
-          v.addEventListener(
-            'leavepictureinpicture',
-            () => {
-              this.isNativePiP = false;
-              this.emitSnapshot();
-            },
-            { once: true }
-          );
-          this.emitSnapshot();
-          return {
-            ok: true,
-            note: 'Native Picture-in-Picture active. Styled libass subtitles and Anime4K shaders remain on the main tab.',
-          };
-        }
-        if (
-          v.webkitSupportsPresentationMode?.('picture-in-picture') &&
-          typeof v.webkitSetPresentationMode === 'function'
-        ) {
-          v.webkitSetPresentationMode('picture-in-picture');
-          this.isNativePiP = true;
-          this.emitSnapshot();
-          return {
-            ok: true,
-            note: 'Safari Picture-in-Picture active. Styled subtitles remain on the main page.',
-          };
-        }
-      } catch {
-        return { ok: false, note: 'Browser declined Native PiP — using in-page Mini-Player.' };
-      }
-    }
-
-    // MoviPlayer canvas path: video-only muted captureStream mirror (audio stays solely on MoviPlayer)
-    const srcCanvas = this.getActiveVideoSource();
-    if (
-      srcCanvas instanceof HTMLCanvasElement &&
-      doc.pictureInPictureEnabled &&
-      typeof srcCanvas.captureStream === 'function'
-    ) {
-      try {
-        this.cleanupCanvasPiP();
-        const stream = srcCanvas.captureStream(30);
-        const mirror = document.createElement('video');
-        mirror.muted = true;
-        mirror.playsInline = true;
-        mirror.srcObject = stream;
-        mirror.style.position = 'fixed';
-        mirror.style.width = '2px';
-        mirror.style.height = '2px';
-        mirror.style.opacity = '0';
-        mirror.style.pointerEvents = 'none';
-        document.body.appendChild(mirror);
-        await mirror.play();
-        await (
-          mirror as HTMLVideoElement & {
-            requestPictureInPicture: () => Promise<PictureInPictureWindow>;
-          }
-        ).requestPictureInPicture();
-
-        this.canvasPipStream = stream;
-        this.canvasPipVideo = mirror;
-        this.isNativePiP = true;
-        mirror.addEventListener(
-          'leavepictureinpicture',
-          () => {
-            this.cleanupCanvasPiP();
-            this.isNativePiP = false;
-            this.emitSnapshot();
-          },
-          { once: true }
-        );
-        this.emitSnapshot();
-        return {
-          ok: true,
-          note: 'Native Picture-in-Picture active for video canvas. Styled libass captions stay on the main tab.',
-        };
-      } catch {
-        this.cleanupCanvasPiP();
-        return { ok: false, note: 'Native PiP unavailable for this stream — using in-page Mini-Player.' };
-      }
-    }
-
-    return { ok: false, note: 'Native Picture-in-Picture is not supported here — using in-page Mini-Player.' };
   }
 
   async exitNativePiP(): Promise<void> {
-    const doc = document as Document & {
-      pictureInPictureElement?: Element | null;
-      exitPictureInPicture?: () => Promise<void>;
-    };
-    if (doc.pictureInPictureElement && typeof doc.exitPictureInPicture === 'function') {
-      await doc.exitPictureInPicture().catch(() => {});
+    this.pipAttempt++;
+    this.pipListeners?.abort();
+    this.pipListeners = null;
+    const video = (this.canvasPipVideo ?? this.nativeVideo) as (HTMLVideoElement & {
+      webkitPresentationMode?: string;
+      webkitSetPresentationMode?: (mode: string) => void;
+    }) | null;
+    try {
+      if (video && document.pictureInPictureElement === video) {
+        await document.exitPictureInPicture();
+      } else if (video?.webkitPresentationMode === 'picture-in-picture') {
+        video.webkitSetPresentationMode?.('inline');
+      }
+    } catch {
+      // The browser may already have closed the floating window.
+    } finally {
+      this.cleanupCanvasPiP();
+      this.isNativePiP = false;
+      this.emitSnapshot();
     }
-    this.cleanupCanvasPiP();
-    this.isNativePiP = false;
-    this.emitSnapshot();
   }
 
   private cleanupCanvasPiP(): void {
@@ -2428,6 +2437,8 @@ export class MediaSessionController {
   }
 
   private async teardownCurrentEngine(): Promise<void> {
+    window.clearTimeout(this.restyleTimer);
+    this.originalAss = null;
     if (this.uiTickTimer !== null) {
       window.clearInterval(this.uiTickTimer);
       this.uiTickTimer = null;

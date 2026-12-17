@@ -1,6 +1,7 @@
 import type {
   AudioEqSettings,
   AudioLoudnessMode,
+  SpeechBoost,
   EqPresetId,
   MediaAudioTrack,
 } from '../types/player';
@@ -36,6 +37,26 @@ export const LOUDNESS_MODE_PRESETS: Record<AudioLoudnessMode, LoudnessCompressor
     ratio: 1,
     attackSec: 0.005,
     releaseSec: 0.12,
+  },
+  leveler: {
+    id: 'leveler', label: 'Volume normalization', shortLabel: 'Leveler',
+    description: 'Gradually evens out loud and quiet scenes. Silence stays quiet.',
+    makeupGainDb: 0, thresholdDb: -9, kneeDb: 6, ratio: 4, attackSec: 0.005, releaseSec: 0.35,
+  },
+  drc: {
+    id: 'drc', label: 'Moderate compression', shortLabel: 'DRC',
+    description: 'Softens sudden peaks while keeping some impact.',
+    makeupGainDb: 0, thresholdDb: -15, kneeDb: 10, ratio: 3, attackSec: 0.007, releaseSec: 0.24,
+  },
+  strong: {
+    id: 'strong', label: 'Strong compression', shortLabel: 'DRC+',
+    description: 'Faster, stronger peak control for action scenes. Uses Web Audio compression.',
+    makeupGainDb: 0, thresholdDb: -18, kneeDb: 8, ratio: 7, attackSec: 0.003, releaseSec: 0.3,
+  },
+  voice: {
+    id: 'voice', label: 'Speech compression', shortLabel: 'DRC Voice',
+    description: 'Tames bass and brings speech forward with focused compression.',
+    makeupGainDb: 1, thresholdDb: -22, kneeDb: 14, ratio: 4, attackSec: 0.005, releaseSec: 0.25,
   },
   dialogue: {
     id: 'dialogue',
@@ -88,10 +109,30 @@ export function clampVolumeBoostPct(value: number): number {
 }
 
 export function normalizeLoudnessMode(value: unknown): AudioLoudnessMode {
-  if (value === 'dialogue' || value === 'night' || value === 'off') {
-    return value;
-  }
-  return 'off';
+  return typeof value === 'string' && Object.hasOwn(LOUDNESS_MODE_PRESETS, value)
+    ? value as AudioLoudnessMode : 'off';
+}
+
+export function normalizeSpeechBoost(v: unknown): SpeechBoost {
+  return v === 'light' || v === 'clear' || v === 'strong' ? v : 'off';
+}
+
+export function speechBands(eq: AudioEqSettings, boost: SpeechBoost, mode: AudioLoudnessMode): AudioEqSettings {
+  const strength = { off: 0, light: 0.4, clear: 0.7, strong: 1 }[boost];
+  if (!strength && mode !== 'voice') return eq;
+  const shape = [-5, -2, 1.5, 4, 0];
+  const voice = mode === 'voice' ? [-4, -1, 1, 1.5, 0] : [0, 0, 0, 0, 0];
+  const bands = eq.bands.map((db, i) => Math.min(12, Math.max(-12,
+    (eq.bypass ? 0 : db) + shape[i] * strength + voice[i]))) as AudioEqSettings['bands'];
+  return { ...eq, bypass: false, bands };
+}
+
+// Gated short-window RMS leveling. Smooth the gain in the audio graph, never boost silence.
+export function levelerGain(rms: number, volume: number): number {
+  if (!Number.isFinite(rms) || !Number.isFinite(volume) || volume <= 0) return 1;
+  const level = rms / volume;
+  if (level < 0.006) return 1;
+  return Math.max(0.4, Math.min(1.8, 0.115 / level));
 }
 
 export const EQ_PRESETS: Record<

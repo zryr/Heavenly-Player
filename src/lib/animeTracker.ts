@@ -534,10 +534,12 @@ function normalizeConnectorBase(url?: string): string {
     );
   }
   const parsed = new URL(trimmed);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('MAL connector URL must use http:// or https://');
+  if (parsed.username || parsed.password || parsed.search || parsed.hash ||
+      (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)))) {
+    throw new Error('Enter the HTTPS base URL of your own MAL connector.');
   }
-  return trimmed;
+  return parsed.href.replace(/\/+$/, '');
 }
 
 export const malAdapter: ProviderAdapter = {
@@ -874,3 +876,47 @@ export function computeAnimeSyncBadgeState(input: {
   };
 }
 
+
+export function buildMalAuth(client: string, connector: string, redirect: string) {
+  const base = normalizeConnectorBase(connector);
+  const random = (size: number) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  if (!client.trim()) throw new Error('Enter your MAL client ID.');
+  const state = 'hp-mal-' + random(16);
+  const verifier = random(48);
+  const params = new URLSearchParams({
+    response_type: 'code', client_id: client.trim(), redirect_uri: redirect,
+    code_challenge: verifier, code_challenge_method: 'plain', state,
+  });
+  return {
+    url: 'https://myanimelist.net/v1/oauth2/authorize?' + params,
+    pending: { state, verifier, base, redirect, client: client.trim(), started: Date.now() },
+  };
+}
+
+export async function completeMalAuth(
+  pending: ReturnType<typeof buildMalAuth>['pending'],
+  config: ProviderConnectionConfig,
+  url: URL
+): Promise<ProviderConnectionConfig> {
+  const code = url.searchParams.get('code');
+  const base = normalizeConnectorBase(config.connectorUrl);
+  if (!code || !pending?.state || pending.state !== url.searchParams.get('state') ||
+      pending.base !== base || pending.client !== config.clientId?.trim() ||
+      pending.redirect !== url.origin + url.pathname || !Number.isFinite(pending.started) ||
+      Date.now() - pending.started > 600000 || !pending.verifier) {
+    throw new Error('MyAnimeList sign-in expired or was cancelled. Start again from Configure accounts.');
+  }
+  const res = await fetch(base + '/api/mal/token', {
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, code_verifier: pending.verifier, redirect_uri: pending.redirect }),
+  });
+  if (!res.ok) throw new Error('Check the client ID and redirect URL on your MAL connector.');
+  const result = await res.json();
+  if (typeof result.access_token !== 'string' || !result.access_token) throw new Error('Missing MAL token.');
+  return {
+    ...config, connected: true, enabled: true, accessToken: result.access_token,
+    expiresAt: result.expires_in > 0 ? Date.now() + Number(result.expires_in) * 1000 : undefined,
+    lastError: undefined,
+  };
+}
