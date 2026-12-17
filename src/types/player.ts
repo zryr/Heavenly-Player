@@ -273,7 +273,7 @@ export interface VideoPreference {
   anime4kQuality: Anime4KQuality;
   customPresets: CustomVisualPreset[];
   fpsOverlay: boolean;
-  magnifierEnabled: boolean;
+  magnifierWidgetVisible: boolean;
   magnifierStrength: number; // 1.5 to 4.0
   magnifierDiameter: number; // 110 to 280 px
   magnifierShowBorder: boolean;

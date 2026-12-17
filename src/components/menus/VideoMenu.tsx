@@ -1593,28 +1593,28 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                   Show magnifier widget
                 </h3>
                 <p className="text-xs text-[#94A3B8]">
-                  Tap the widget to toggle the lens. Drag it to move. Right-click the video even when the widget is hidden.
+                  Tap to toggle the lens. Drag to move the widget. Right-click the video to toggle the lens even when the widget is hidden.
                 </p>
               </div>
               <button
                 type="button"
                 role="switch"
                 data-testid="toggle-magnifier-switch"
-                aria-checked={videoPref.magnifierEnabled}
+                aria-checked={videoPref.magnifierWidgetVisible}
                 aria-label="Show magnifier widget"
                 onClick={() =>
                   onUpdateVideoPref((prev) => ({
                     ...prev,
-                    magnifierEnabled: !prev.magnifierEnabled,
+                    magnifierWidgetVisible: !prev.magnifierWidgetVisible,
                   }))
                 }
                 className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                  videoPref.magnifierEnabled ? 'bg-[#38BDF8]' : 'bg-[#1E293B]'
+                  videoPref.magnifierWidgetVisible ? 'bg-[#38BDF8]' : 'bg-[#1E293B]'
                 }`}
               >
                 <span
                   className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
-                    videoPref.magnifierEnabled
+                    videoPref.magnifierWidgetVisible
                       ? 'translate-x-6 bg-[#030712]'
                       : 'translate-x-1 bg-[#94A3B8]'
                   }`}
@@ -1735,7 +1735,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                       magnifierStrength: 2.2,
                       magnifierDiameter: 168,
                       magnifierShowBorder: true,
-                      magnifierTouchMode: false,
+                      magnifierTouchMode: true,
                     }))
                   }
                   className="min-h-[30px] px-2.5 rounded-md bg-[#1E293B] hover:bg-[#283548] text-[11px] text-[#CBD5E1] inline-flex items-center gap-1"

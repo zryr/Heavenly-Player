@@ -119,7 +119,7 @@ export function createDefaultPreferences(): PersistentPreferences {
       anime4kQuality: 'mid',
       customPresets: [],
       fpsOverlay: false,
-      magnifierEnabled: true,
+      magnifierWidgetVisible: true,
       magnifierStrength: 2.2,
       magnifierDiameter: 168,
       magnifierShowBorder: true,
@@ -259,6 +259,9 @@ export function loadPreferences(): PersistentPreferences {
     video: {
       ...defaults.video,
       ...savedVideo,
+      magnifierWidgetVisible: savedVideo.magnifierWidgetVisible !== false,
+      // Old versions defaulted touch dragging off because the settings switch activated the lens.
+      magnifierTouchMode: savedVideo.magnifierWidgetVisible === undefined || savedVideo.magnifierTouchMode !== false,
       anime4kQuality: normalizedShaderQuality,
       episodesViewMode: normalizeEpisodesViewMode(savedVideo.episodesViewMode),
       customPresets: normalizeCustomPresets(savedVideo.customPresets),

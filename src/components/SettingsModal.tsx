@@ -1581,7 +1581,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       {tab === 'sync' && (
         <div className="space-y-3">
           <p className="text-xs text-[#94A3B8] leading-relaxed">
-            Both anime trackers start off so ordinary movies and TV play privately with zero lookups. Enable either provider independently below.
+            Both anime trackers start off so ordinary movies and TV play privately with zero lookups. Enable a provider below. During playback, open Track (or More → Anime Tracking) and choose Configure accounts to see the redirect URL and sign-in steps.
           </p>
           {(['anilist', 'mal'] as AnimeProviderId[]).map((pid) => {
             const cfg = providers[pid];

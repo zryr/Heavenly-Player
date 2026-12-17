@@ -574,7 +574,7 @@ export class Anime4KWebGl2Processor {
       }
 
       this.hasRenderedFrame = true;
-      if (trackPerf && !this.isSoftwareRenderer) {
+      if (trackPerf && (!this.isSoftwareRenderer || this.mode === 'lite')) {
         const elapsed = performance.now() - t0;
         if (elapsed > 95) {
           this.slowFrameStreak += 1;
@@ -616,7 +616,7 @@ export class Anime4KWebGl2Processor {
       this.rafId = requestAnimationFrame(tick);
       if (this.bypassCompare || document.hidden) return;
       const elapsed = performance.now() - lastDraw;
-      if (this.isSoftwareRenderer && elapsed < 450) return;
+      if (this.isSoftwareRenderer && elapsed < (this.mode === 'lite' ? 32 : 450)) return;
       const src = getSource();
       if (!src) return;
       const video = src instanceof HTMLVideoElement;

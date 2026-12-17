@@ -27,8 +27,27 @@ bash scripts/generate-fixtures.sh   # Regenerate original MP4, dual-audio ASS+fo
 
 Both trackers start **off** by default. Ordinary local playback, resume, subtitles, and audio never require an account.
 
-- **AniList**: Create an AniList OAuth client whose redirect URI matches your directly hosted HTTPS URL, paste the Client ID into **Anime Tracking → Configure accounts**, and sign in.
-- **MyAnimeList**: MAL blocks browser CORS preflights on its token and API v2 endpoints. Deploy the optional standalone connector in `connectors/mal-oauth-proxy/server.mjs` with `MAL_CLIENT_ID`, `MAL_CLIENT_SECRET`, and `ALLOWED_ORIGINS` set in server environment variables, then paste its URL into the MAL connector field. Never put client secrets in the static frontend.
+### Set up tracking
+
+1. Open a video on the direct HTTPS site. In **More → Anime Tracking → Configure accounts**, copy the displayed redirect URL, including the trailing slash. On production it is `https://heavenly-player.vercel.app/`. Always sign in from the same browser tab. Reopen the local file after returning.
+2. For **AniList**, open [Developer Settings](https://anilist.co/settings/developer), create a client named Heavenly Player, and enter the copied redirect. Paste the numeric client ID into the player, then select **Sign in with AniList** and approve access.
+3. For **MyAnimeList**, register a web app in [API settings](https://myanimelist.net/apiconfig) and use the same redirect. Prepare the connector below. Paste the public client ID and the connector base URL into the player, then choose **Sign in with MyAnimeList** and approve access.
+4. Check that each desired provider shows **Connected** and is enabled. Search the title and choose the correct season. An AniList result can carry both service IDs. A local-only match has no remote ID. Confirming a match can set the show to Watching. Confirm **Watched** at the end to advance progress. Check the per-service results before retrying.
+5. If a login expires, reconnect. Disconnect on shared devices. The browser stores account tokens locally and excludes them from profile backups. Revoking access in the provider’s settings also invalidates its authorization.
+
+### Run the MyAnimeList connector
+
+The static site needs a separate HTTPS Node service for MAL. It handles the code exchange and forwards list requests. Only use a service you control or trust with account tokens.
+
+- Use this repository as the service source, with its root as the working directory and Node 22 or newer. Install with `npm install` and start with `node connectors/mal-oauth-proxy/server.mjs`.
+- Set `MAL_CLIENT_ID` to the registered ID, `MAL_CLIENT_SECRET` to the app secret, and `ALLOWED_ORIGINS` to `https://heavenly-player.vercel.app` without a trailing slash. Use the host's assigned `PORT` or the default 8787. Store secrets only in the connector's server environment.
+- Check `https://YOUR-HOST/api/health` for `configured: true`. Paste only `https://YOUR-HOST` in the player. For a failed exchange, check the exact redirect, allowed origin and matching client IDs. Changing the connector disconnects the old account.
+
+### Playback controls
+
+- Right-click the video to toggle the magnifier. Show or hide its movable button in **Color & Shaders → Framing**. Drag the button to reposition it. Enable touch lens mode to drag the lens itself on a touchscreen.
+- In **Subtitles → Tracks**, change size and placement for ordinary bottom-center dialogue. Standard at 100% restores authored styling. Positioned signs, drawings, karaoke and other detected typesetting keep their authored layout. Backdrop choices apply to plain text.
+- In **Audio**, try Clear for speech or Leveler for volume normalization. Speech clarity adds a frequency adjustment over the saved equalizer. Leveler uses gated, smoothed RMS gain. DRC+ uses stronger Web Audio compression. These controls work on decoded audio and cannot isolate individual voices.
 
 ## Real-Device iPad Acceptance Checklist (9th-Gen iPad · iPadOS 26.6.1 · Safari)
 
