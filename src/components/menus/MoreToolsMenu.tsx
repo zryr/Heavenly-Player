@@ -40,6 +40,7 @@ interface MoreToolsMenuProps {
   onPrevEpisode: () => void;
   onNextEpisode: () => void;
   onTogglePiPOrMini: () => void;
+  onReloadPicture?: () => void;
   onRefreshPicture: () => void;
   onOpenFile: () => void;
   onPanic: () => void;
@@ -67,6 +68,7 @@ export const MoreToolsMenu: React.FC<MoreToolsMenuProps> = ({
   onNextEpisode,
   onTogglePiPOrMini,
   onRefreshPicture,
+  onReloadPicture,
   onOpenFile,
   onPanic,
   onClose,
@@ -98,7 +100,7 @@ export const MoreToolsMenu: React.FC<MoreToolsMenuProps> = ({
         </button>
       </div>
 
-      <RefreshPictureButton disabled={isDisabled} onRefresh={onRefreshPicture} />
+      <RefreshPictureButton disabled={isDisabled} onRefresh={onRefreshPicture} onReload={onReloadPicture} />
 
       {hasEpisodeQueue && (
         <div className="grid grid-cols-2 gap-2">

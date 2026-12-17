@@ -3,6 +3,7 @@
 Items listed here are genuinely unverified or browser/hardware-dependent in the headless Linux Chromium build container.
 
 ## 1. Physical iPad Acceptance Check (iPad 9th Generation · iPadOS 26.6.1 · Safari)
+- [ ] In iPadOS Files, check direct MKV selection from On My iPad and iCloud Drive. After **Reload & reimport**, try a wrong folder, then the correct season folder. Check saved time, next episode, sidecar subtitles, and behavior when Safari evicts the tab.
 - [ ] Test **Refresh picture** on a physical iPad after sustained playback, rotation and backgrounding. Check native MP4, MKV with embedded and external subtitles, and a seekable stream. Confirm timestamps, paused/playing state and track offsets survive. Test memory fallback to Lite above the 96 MiB shader buffer estimate. Safari tab termination requires reopening the page.
 - [ ] Check gamma, cool/warm balance and preset preview on physical Safari with shaders off and Lite enabled.
 - **MKV + Styled ASS Subtitles**: Verify real Re:Zero MKV file playback, embedded audio track switching, and `jassub` (libass WebAssembly) styled subtitle rendering on physical iPad Safari.

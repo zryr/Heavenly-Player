@@ -1,3 +1,4 @@
+import { findResumeFile, readReload, rememberReload, clearReload } from './localRecovery';
 import { styleAssDialogue } from './subtitleStyleLogic';
 import { levelerGain, speechBands } from './audioLogic';
 import { buildMalAuth, completeMalAuth } from './animeTracker';
@@ -5305,5 +5306,45 @@ test('MAL callback binds connector, client, redirect and one-time state before e
     assert.equal((await completeMalAuth(pending, config, callback)).connected, true);
   } finally {
     globalThis.fetch = oldFetch;
+  }
+});
+
+test('folder recovery checks contents beyond episode 60, handles renamed files and refuses mismatches', async () => {
+  const original = new File(['episode'], 'Show - 12.mkv');
+  const record = { fileName: original.name, fileSize: original.size, fileId: await computeFileFingerprint(original),
+    positionSec: 302, durationSec: 1200, updatedAt: Date.now() };
+  const impostor = new File(['another'], original.name);
+  const renamed = new File(['episode'], 'Renamed.MKV');
+  const subtitle = new File(['episode'], 'Show - 12.srt');
+  const others = Array.from({ length: 80 }, (_, i) => new File(['x'], i + '.mkv'));
+  assert.equal(await findResumeFile([...others, impostor, subtitle, renamed], record), renamed);
+  assert.equal(await findResumeFile([impostor, subtitle], record), null);
+  assert.equal(await findResumeFile([renamed, original], record), original);
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await findResumeFile([original], record, controller.signal), null);
+});
+
+test('reload checkpoints stay in the tab and expire without triggering reload loops', () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  let entry: string | null = null;
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    setItem: (_: string, value: string) => { entry = value; },
+    getItem: () => entry, removeItem: () => { entry = null; },
+  } });
+  try {
+    const record = { sourceKind: 'file' as const, fileName: 'episode.mkv', fileSize: 1000, fileId: 'sample',
+      positionSec: 302, durationSec: 1200, updatedAt: Date.now() };
+    assert.equal(rememberReload(record), true);
+    assert.deepEqual(readReload(), record);
+    clearReload();
+    assert.equal(readReload(), null);
+    rememberReload({ ...record, updatedAt: Date.now() - 20 * 60_000 });
+    assert.equal(readReload(), null);
+    entry = '{broken';
+    assert.equal(readReload(), null);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'sessionStorage', old);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
   }
 });
