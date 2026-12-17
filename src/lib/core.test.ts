@@ -200,11 +200,12 @@ import {
   splitEpisodeMatchSegments,
 } from './episodePosterLogic';
 import { computeDisplayedVideoRect, computeMagnifierSample } from './magnifierLogic';
-import { getAnime4KShaderFiles, HOOK_MAIN, planChain, poolTextures } from './anime4kChain';
+import { getAnime4KShaderFiles, HOOK_MAIN, liteOutputSize, planChain, poolTextures } from './anime4kChain';
 import { buildFragmentSource, parseHookPasses } from './mpvHooks';
 import {
   applyNonlinearGammaChannel,
   BUILT_IN_VISUAL_PRESETS,
+  migrateAnimeLook,
   createCustomVisualPreset,
   deleteCustomPresetList,
   renameCustomPresetList,
@@ -843,7 +844,31 @@ test('magnifierLogic hides over letterbox bars, centers accurately on video, and
   assert.ok(Math.abs(zoomed.sw - center.sw / 2) < 0.2);
 });
 
-test('anime4kChain maps all 7 real shader modes distinctly and parses real upstream GLSL files', () => {
+test('Lite uses no CNN files and limits added pixels without reducing native resolution', () => {
+  for (const tier of ['mid', 'high'] as const) assert.deepEqual(getAnime4KShaderFiles('lite', tier), []);
+  assert.deepEqual(liteOutputSize(640, 360, 4096), { w: 1280, h: 720 });
+  assert.deepEqual(liteOutputSize(1280, 720, 4096), { w: 1920, h: 1080 });
+  assert.deepEqual(liteOutputSize(720, 1280, 4096), { w: 1080, h: 1920 });
+  assert.deepEqual(liteOutputSize(3840, 2160, 4096), { w: 3840, h: 2160 });
+  assert.deepEqual(liteOutputSize(1600, 400, 2048), { w: 2048, h: 512 });
+  const prefs = createDefaultPreferences();
+  prefs.video.anime4kMode = 'lite';
+  const restored = parsePlayerProfileBackup(exportPlayerProfileBackup(prefs, {}));
+  assert.ok(restored.ok);
+  if (restored.ok) assert.equal(restored.preferences.video.anime4kMode, 'lite');
+});
+
+test('Color & Shaders keeps the original playback geometry and luminance', () => {
+  for (const viewportWidth of [390, 768, 1440]) {
+    for (const reducedMotion of [true, false]) {
+      const opts = { viewportWidth, reducedMotion, isIdle: false, isMiniPlayer: false };
+      assert.deepEqual(computePlayerStageLayout('video', opts), computePlayerStageLayout(null, opts));
+      assert.ok(computePlayerStageLayout('audio', opts).dimOpacity > 0);
+    }
+  }
+});
+
+test('anime4kChain maps all 6 real shader modes distinctly and parses real upstream GLSL files', () => {
   const modes = ['A', 'B', 'C', 'A+A', 'B+B', 'C+A'] as const;
   const serialized = new Set<string>();
   for (const m of modes) {
@@ -880,9 +905,19 @@ test('colorPresetLogic computes true nonlinear midtone gamma and handles custom 
   assert.ok(applyNonlinearGammaChannel(0.5, 1.6) > 0.62);
   assert.ok(applyNonlinearGammaChannel(0.5, 0.6) < 0.35);
 
-  // Built-in Anime 4K preset pairs with real Mode A
-  const a4k = BUILT_IN_VISUAL_PRESETS.find((p) => p.id === 'anime-4k');
-  assert.equal(a4k?.shaderMode, 'A');
+  const a4k = BUILT_IN_VISUAL_PRESETS.find((p) => p.id === 'anime-4k')!;
+  assert.ok(!('shaderMode' in a4k));
+  const crisp = BUILT_IN_VISUAL_PRESETS.find((p) => p.id === 'crisp-anime')!;
+  const vivid = BUILT_IN_VISUAL_PRESETS.find((p) => p.id === 'vivid-pop')!;
+  for (const key of ['brightness', 'contrast', 'saturation', 'gamma', 'warmth', 'hue'] as const) {
+    assert.ok(Math.abs(a4k.color[key] - (crisp.color[key] + vivid.color[key]) / 2) < 0.00501);
+  }
+  const old = { preset: 'anime-4k', brightness: 1.01, contrast: 1.06, saturation: 1.12, gamma: 1.04, warmth: 0, hue: 0 };
+  const migrated = migrateAnimeLook(old, 'A', 'mid');
+  assert.deepEqual(migrated, { color: { preset: 'anime-4k', ...a4k.color }, anime4kMode: 'off' });
+  assert.equal(migrateAnimeLook(migrated.color, 'A', 'mid').anime4kMode, 'A');
+  assert.equal(migrateAnimeLook(old, 'B', 'mid').anime4kMode, 'B');
+  assert.equal(migrateAnimeLook(old, 'A', 'high').anime4kMode, 'A');
 
   // Custom preset CRUD
   const created = createCustomVisualPreset({

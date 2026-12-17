@@ -687,7 +687,8 @@ export function resolveMiniPlayerSnapCorner(input: {
 }
 
 export function classifyActiveMenuSurface(activeMenu: ActiveMenuId): MenuSurfaceKind {
-  if (!activeMenu || activeMenu === 'gototime') return 'none';
+  // Picture tuning needs the same scale, framing and brightness as unobstructed playback.
+  if (!activeMenu || activeMenu === 'video' || activeMenu === 'gototime') return 'none';
   if (activeMenu === 'settings' || activeMenu === 'shortcuts') return 'modal';
   if (activeMenu === 'episodes') return 'drawer-right';
   return 'popover-right';

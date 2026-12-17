@@ -877,7 +877,7 @@ export default function App() {
     watchConfirmOpen ||
     isScrubbing;
 
-  const effectiveControlsVisible = shouldKeepControlsVisible({
+  const effectiveControlsVisible = activeMenu !== 'video' && shouldKeepControlsVisible({
     isLocked,
     isMiniPlayer,
     isPlaying: session?.status === 'playing',
@@ -969,7 +969,7 @@ export default function App() {
 
         // 3. Apply saved Anime4K WebGL2 mode if opted in and supported
         ctrl.setVisualColor(curPrefs.video.color, false);
-        if (curPrefs.video.anime4kMode !== 'off' && isWebGL2Supported()) {
+        if (curPrefs.video.anime4kMode !== 'off' && webgl2Supported) {
           ctrl
             .setAnime4KConfig(curPrefs.video.anime4kMode, curPrefs.video.anime4kQuality)
             .catch(() => {});
@@ -5227,7 +5227,7 @@ export default function App() {
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-[#38BDF8] font-mono">
-                            Anime4K {session?.anime4kMode}
+                            {session?.anime4kMode === 'lite' ? 'Lite' : `Anime4K ${session?.anime4kMode}`}
                           </span>
                         </>
                       )}
@@ -5840,9 +5840,10 @@ export default function App() {
       <OverlayShell
         open={activeMenu === 'video'}
         title="Color & Shaders"
+        clearBackdrop
         subtitle={
           session?.anime4kMode && session.anime4kMode !== 'off'
-            ? `Mode ${session.anime4kMode} · ${session.diagnostics.resolution}`
+            ? `${session.anime4kMode === 'lite' ? 'Lite' : 'Mode ' + session.anime4kMode} · ${session.diagnostics.resolution}`
             : session?.diagnostics.resolution || undefined
         }
         onClose={handleCloseActiveMenu}

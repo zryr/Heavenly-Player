@@ -117,7 +117,7 @@ export interface VideoColorSettings {
   hue: number; // -180 to +180 degrees, default 0
 }
 
-export type Anime4KMode = 'off' | 'A' | 'B' | 'C' | 'A+A' | 'B+B' | 'C+A';
+export type Anime4KMode = 'off' | 'lite' | 'A' | 'B' | 'C' | 'A+A' | 'B+B' | 'C+A';
 
 export type Anime4KQuality = 'mid' | 'high';
 

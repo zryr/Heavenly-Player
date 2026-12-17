@@ -71,6 +71,12 @@ import type {
   VideoPreference,
 } from '../../types/player';
 
+function shaderLabel(mode: Anime4KMode, quality: Anime4KQuality): string {
+  if (mode === 'off') return 'Off';
+  if (mode === 'lite') return 'Lite';
+  return `Mode ${mode} · ${quality === 'high' ? 'VL' : 'M'}`;
+}
+
 type VideoMenuTabId = 'shaders' | 'presets' | 'adjust' | 'framing';
 
 interface VideoMenuProps {
@@ -254,16 +260,11 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
       },
     }));
 
-    if (preset.shaderMode) {
-      if (webgl2Supported) {
-        onAnime4KChange(preset.shaderMode, preset.shaderQuality ?? anime4kQuality);
-      } else {
-        setPresetNotice(
-          `Applied "${preset.name}" color tuning, but Anime4K Mode ${preset.shaderMode} requires WebGL2.`
-        );
-      }
-    } else if (preset.id === 'neutral' && anime4kMode !== 'off') {
-      // Natural keeps shader independent unless user hits Reset — show subtle clarity
+    // This look explicitly requests native resolution, even after a shader was selected.
+    if (preset.id === 'anime-4k' && anime4kMode !== 'off') {
+      onAnime4KChange('off', anime4kQuality);
+    } else if (compareBypass) {
+      onToggleCompare();
     }
   };
 
@@ -297,7 +298,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
       customPresets: [created, ...prev.customPresets].slice(0, 24),
     }));
     setNewPresetName('');
-    setPresetNotice(`Saved "${created.name}" (Shader: ${created.shaderMode === 'off' ? 'Off' : `Mode ${created.shaderMode}`}).`);
+    setPresetNotice(`Saved "${created.name}" (Shader: ${shaderLabel(created.shaderMode, created.shaderQuality)}).`);
   };
 
   const handleRenameCommit = (id: string) => {
@@ -377,9 +378,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
             <div className="min-w-0">
               <span className="text-[10px] uppercase tracking-wider text-[#94A3B8] block">Shader</span>
               <span data-testid="active-shader-summary" className="font-mono font-medium text-[#BAE6FD] truncate block">
-                {anime4kMode === 'off'
-                  ? 'Off'
-                  : `Mode ${anime4kMode} · ${anime4kQuality === 'high' ? 'VL' : 'M'}`}
+                {shaderLabel(anime4kMode, anime4kQuality)}
               </span>
             </div>
             <div className="h-6 w-px bg-[rgba(186,230,253,0.12)]" aria-hidden="true" />
@@ -771,7 +770,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                Shader weight tier
+                Anime4K quality
               </span>
               <span
                 data-testid="anime4k-status"
@@ -793,8 +792,9 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                     key={tier.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => onAnime4KChange(anime4kMode, tier.id)}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-lg text-left transition-colors ${
+                    disabled={anime4kMode === 'lite'}
+                    onClick={() => !active && onAnime4KChange(anime4kMode, tier.id)}
+                    className={`min-h-[42px] px-3 py-1.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
                       active
                         ? 'bg-gradient-to-r from-[#38BDF8] to-[#60A5FA] text-[#030712]'
                         : 'text-[#CBD5E1] hover:bg-[#1E293B]'
@@ -810,13 +810,16 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                 );
               })}
             </div>
+            {anime4kMode === 'lite' && (
+              <p className="mt-1.5 text-[11px] text-[#94A3B8]">Lite skips the Anime4K neural filters. Quality applies to modes A–C and their combinations.</p>
+            )}
           </div>
 
-          {/* All 7 Anime4K modes */}
+          {/* Off, Lite and Anime4K modes */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                Anime4K v4 WebGL2 chain
+                Upscaling
               </span>
               <span className="text-[11px] text-[#94A3B8] inline-flex items-center gap-1">
                 <Cpu className="w-3 h-3 text-[#38BDF8]" />
@@ -834,7 +837,11 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                   disabled={disabled}
                   data-testid={`shader-mode-${opt.id}`}
                   aria-pressed={active}
-                  onClick={() => onAnime4KChange(opt.id, anime4kQuality)}
+                  onClick={() => {
+                    if (!active || anime4kStatus === 'fallback' || compareBypass) {
+                      onAnime4KChange(opt.id, anime4kQuality);
+                    }
+                  }}
                   className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left border transition-colors disabled:opacity-40 ${
                     active
                       ? 'bg-[#38BDF8]/16 border-[#38BDF8]/45 text-[#F8FAFC]'
@@ -926,9 +933,9 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                           className="w-full h-full bg-gradient-to-br from-[#1E293B] via-[#0F172A] to-[#030712]"
                         />
                       )}
-                      {preset.shaderMode && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#030712]/80 text-[10px] font-mono text-[#38BDF8] border border-[#38BDF8]/30">
-                          Mode {preset.shaderMode}
+                      {preset.id === 'anime-4k' && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#030712]/80 text-[10px] font-medium text-[#BAE6FD]">
+                          Color only
                         </span>
                       )}
                     </div>
@@ -1052,9 +1059,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                               {preset.name}
                             </div>
                             <div className="text-[11px] font-mono text-[#94A3B8] truncate">
-                              {preset.shaderMode === 'off'
-                                ? 'No shader'
-                                : `Mode ${preset.shaderMode} (${preset.shaderQuality === 'high' ? 'VL' : 'M'})`}{' '}
+                              {shaderLabel(preset.shaderMode, preset.shaderQuality)}{' '}
                               · γ {preset.color.gamma.toFixed(2)}
                             </div>
                           </button>

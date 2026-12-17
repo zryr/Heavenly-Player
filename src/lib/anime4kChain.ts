@@ -13,7 +13,7 @@ export interface Anime4KModeMeta {
   label: string;
   shortLabel: string;
   description: string;
-  costTier: 'none' | 'standard' | 'heavy';
+  costTier: 'none' | 'light' | 'standard' | 'heavy';
 }
 
 export const ANIME4K_MODE_OPTIONS: readonly Anime4KModeMeta[] = [
@@ -23,6 +23,13 @@ export const ANIME4K_MODE_OPTIONS: readonly Anime4KModeMeta[] = [
     shortLabel: 'Off',
     description: 'Native source without upscaling',
     costTier: 'none',
+  },
+  {
+    id: 'lite',
+    label: 'Lite',
+    shortLabel: 'Lite',
+    description: 'One pass · sharpen and scale up to 2× for slower devices',
+    costTier: 'light',
   },
   {
     id: 'A',
@@ -84,7 +91,7 @@ export function getAnime4KShaderFiles(
   mode: Anime4KMode,
   quality: Anime4KQuality = 'mid'
 ): string[] {
-  if (mode === 'off') return [];
+  if (mode === 'off' || mode === 'lite') return [];
   const tier = quality === 'high' ? 'VL' : 'M';
   const files: string[] = ['Anime4K_Clamp_Highlights.glsl'];
 
@@ -112,6 +119,12 @@ export function getAnime4KShaderFiles(
 export interface Size2D {
   w: number;
   h: number;
+}
+
+/** Limit added pixels to a 1080p budget, with no downscaling of larger sources. */
+export function liteOutputSize(w: number, h: number, maxTextureSize: number): Size2D {
+  const scale = Math.max(1, Math.min(2, Math.sqrt((1920 * 1080) / (w * h)), maxTextureSize / Math.max(w, h)));
+  return { w: Math.floor(w * scale), h: Math.floor(h * scale) };
 }
 
 export interface PlanStep {

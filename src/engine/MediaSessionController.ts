@@ -2199,14 +2199,19 @@ export class MediaSessionController {
   async setAnime4KConfig(mode: Anime4KMode, quality: Anime4KQuality): Promise<void> {
     this.anime4kMode = mode;
     this.anime4kQuality = quality;
-    this.anime4k.setColorSettings(this.visualColor, this.bypassCompare);
     await this.anime4k.configure(
       mode,
       quality,
       this.anime4kCanvas,
       () => this.getRawVideoSource(),
       this.videoWidth || 1280,
-      this.videoHeight || 720
+      this.videoHeight || 720,
+      () => {
+        if (this.engine === 'movi') return this.moviPlayer?.getRenderHealth()?.framesPresented;
+        if (this.rvfcHandle !== null) return this.nativePresentedCounter;
+        return this.nativeVideo?.getVideoPlaybackQuality?.().totalVideoFrames;
+      },
+      () => this.moviPlayer?.getCurrentTime()
     );
     this.emitSnapshot();
   }

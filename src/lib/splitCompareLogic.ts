@@ -95,7 +95,9 @@ export function formatSplitEnhancementSummary(
 ): string {
   const parts: string[] = [];
 
-  if (anime4kMode !== 'off') {
+  if (anime4kMode === 'lite') {
+    parts.push('Lite');
+  } else if (anime4kMode !== 'off') {
     parts.push(`Anime4K ${anime4kMode}${anime4kQuality === 'high' ? ' VL' : ''}`);
   }
 

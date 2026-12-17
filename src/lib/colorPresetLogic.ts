@@ -10,9 +10,6 @@ export interface BuiltInVisualPreset {
   id: BuiltInColorPresetId;
   name: string;
   description: string;
-  /** Optional shader mode paired with this visual preset (e.g. Anime 4K selects Mode A). */
-  shaderMode?: Anime4KMode;
-  shaderQuality?: Anime4KQuality;
   color: Omit<VideoColorSettings, 'preset'>;
 }
 
@@ -35,10 +32,9 @@ export const BUILT_IN_VISUAL_PRESETS: readonly BuiltInVisualPreset[] = [
   {
     id: 'anime-4k',
     name: 'Anime 4K',
-    description: 'Mode A line restoration with mild anime color tuning',
-    shaderMode: 'A',
-    shaderQuality: 'mid',
-    color: { brightness: 1.01, contrast: 1.06, saturation: 1.12, gamma: 1.04, warmth: 0, hue: 0 },
+    description: 'Crisp Anime + Vivid Pop',
+    // Midpoint of the two looks, rounded to the slider step. No resolution change.
+    color: { brightness: 1.02, contrast: 1.11, saturation: 1.22, gamma: 1.06, warmth: 0, hue: 0 },
   },
   {
     id: 'crisp-anime',
@@ -80,6 +76,21 @@ export const BUILT_IN_VISUAL_PRESETS: readonly BuiltInVisualPreset[] = [
 
 export function getBuiltInVisualPreset(id: string): BuiltInVisualPreset | undefined {
   return BUILT_IN_VISUAL_PRESETS.find((p) => p.id === id);
+}
+
+// Only migrate the exact look bundled with the old Mode A preset. Preserve manual
+// adjustments, independently selected shaders and user-created preset definitions.
+export function migrateAnimeLook(color: VideoColorSettings, anime4kMode: Anime4KMode, quality: Anime4KQuality) {
+  if (
+    color.preset === 'anime-4k' && color.brightness === 1.01 && color.contrast === 1.06 &&
+    color.saturation === 1.12 && color.gamma === 1.04 && color.warmth === 0 && color.hue === 0
+  ) {
+    return {
+      color: { preset: color.preset, ...getBuiltInVisualPreset('anime-4k')!.color },
+      anime4kMode: anime4kMode === 'A' && quality === 'mid' ? 'off' as const : anime4kMode,
+    };
+  }
+  return { color, anime4kMode };
 }
 
 /**

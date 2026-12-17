@@ -17,7 +17,7 @@ import {
   createDefaultEqSettings,
   normalizeLoudnessMode,
 } from './audioLogic';
-import { NEUTRAL_COLOR_VALUES } from './colorPresetLogic';
+import { migrateAnimeLook, NEUTRAL_COLOR_VALUES } from './colorPresetLogic';
 import { normalizeEpisodesViewMode } from './episodePosterLogic';
 import { createDefaultGestureSettings } from './gestureLogic';
 import { pruneResumeThumbnails } from './recentlyWatchedLogic';
@@ -45,8 +45,8 @@ export const COLOR_PRESETS: Record<
   'night-soft': { brightness: 0.88, contrast: 0.96, saturation: 0.92, gamma: 0.92, warmth: 14, hue: 0 },
 };
 
-const VALID_SHADER_MODES = new Set<Anime4KMode>(['off', 'A', 'B', 'C', 'A+A', 'B+B', 'C+A']);
-const VALID_SHADER_QUALITIES = new Set<Anime4KQuality>(['mid', 'high']);
+export const VALID_SHADER_MODES = new Set<Anime4KMode>(['off', 'lite', 'A', 'B', 'C', 'A+A', 'B+B', 'C+A']);
+export const VALID_SHADER_QUALITIES = new Set<Anime4KQuality>(['mid', 'high']);
 
 function normalizeCustomPresets(raw: unknown): CustomVisualPreset[] {
   if (!Array.isArray(raw)) return [];
@@ -256,14 +256,14 @@ export function loadPreferences(): PersistentPreferences {
     video: {
       ...defaults.video,
       ...savedVideo,
-      anime4kMode: normalizedShaderMode,
       anime4kQuality: normalizedShaderQuality,
       episodesViewMode: normalizeEpisodesViewMode(savedVideo.episodesViewMode),
       customPresets: normalizeCustomPresets(savedVideo.customPresets),
-      color: {
-        ...defaults.video.color,
-        ...savedColor,
-      },
+      ...migrateAnimeLook(
+        { ...defaults.video.color, ...savedColor },
+        normalizedShaderMode,
+        normalizedShaderQuality
+      ),
     },
     gestures: {
       ...defaults.gestures,

@@ -26,6 +26,7 @@ interface OverlayShellProps {
   open: boolean;
   title: string;
   subtitle?: string;
+  clearBackdrop?: boolean;
   onClose: () => void;
   children: React.ReactNode;
   align?: 'left' | 'right' | 'center';
@@ -41,6 +42,7 @@ interface OverlayShellProps {
 interface OverlayShellSurfaceProps {
   title: string;
   subtitle?: string;
+  clearBackdrop?: boolean;
   onClose: () => void;
   children: React.ReactNode;
   align: 'left' | 'right' | 'center';
@@ -57,6 +59,7 @@ interface OverlayShellSurfaceProps {
 const OverlayShellSurface: React.FC<OverlayShellSurfaceProps> = ({
   title,
   subtitle,
+  clearBackdrop = false,
   onClose,
   children,
   align,
@@ -241,7 +244,11 @@ const OverlayShellSurface: React.FC<OverlayShellSurfaceProps> = ({
     ? 'relative flex-1 min-h-0 max-h-[82dvh] md:max-h-none md:h-full flex flex-col bg-[#0B1324]/95 backdrop-blur-xl border-t md:border border-[rgba(186,230,253,0.16)] rounded-t-2xl md:rounded-2xl shadow-[0_24px_64px_rgba(3,7,18,0.82)] overflow-hidden pb-safe md:pb-0 focus-visible:!outline-none'
     : modal
       ? 'relative flex-1 min-h-0 max-h-[82dvh] md:max-h-[74dvh] flex flex-col bg-[#0F172A] border-t md:border border-[rgba(186,230,253,0.14)] rounded-t-2xl md:rounded-xl shadow-2xl shadow-black/70 overflow-hidden pb-safe md:pb-0 focus-visible:!outline-none'
-      : 'relative flex-1 min-h-0 max-h-[82dvh] md:max-h-[74dvh] flex flex-col bg-[#0F172A]/96 backdrop-blur-xl border-t md:border border-[rgba(186,230,253,0.15)] rounded-t-2xl md:rounded-xl shadow-[0_20px_52px_rgba(3,7,18,0.78)] overflow-hidden pb-safe md:pb-0 focus-visible:!outline-none';
+      : `relative flex-1 min-h-0 max-h-[82dvh] md:max-h-[74dvh] flex flex-col border-t md:border border-[rgba(186,230,253,0.15)] rounded-t-2xl md:rounded-xl overflow-hidden pb-safe md:pb-0 focus-visible:!outline-none ${
+          clearBackdrop
+            ? 'bg-[#0F172A]'
+            : 'bg-[#0F172A]/96 backdrop-blur-xl shadow-[0_20px_52px_rgba(3,7,18,0.78)]'
+        }`;
 
   return (
     <div
@@ -269,11 +276,13 @@ const OverlayShellSurface: React.FC<OverlayShellSurfaceProps> = ({
         <motion.div
           style={activeBackdropDragOpacity ? { opacity: activeBackdropDragOpacity } : undefined}
           className={`w-full h-full ${
-            modal
-              ? 'bg-black/68 backdrop-blur-xs'
-              : isSideDrawer
-                ? 'bg-black/44 md:bg-black/32 md:backdrop-blur-[2px]'
-                : 'bg-black/42 md:bg-black/20'
+            clearBackdrop
+              ? 'bg-transparent'
+              : modal
+                ? 'bg-black/68 backdrop-blur-xs'
+                : isSideDrawer
+                  ? 'bg-black/44 md:bg-black/32 md:backdrop-blur-[2px]'
+                  : 'bg-black/42 md:bg-black/20'
           }`}
         />
       </motion.div>
@@ -408,6 +417,7 @@ export const OverlayShell: React.FC<OverlayShellProps> = ({
   open,
   title,
   subtitle,
+  clearBackdrop = false,
   onClose,
   children,
   align = 'right',
@@ -518,6 +528,7 @@ export const OverlayShell: React.FC<OverlayShellProps> = ({
           <OverlayShellSurface
             key={`overlay-surface-${openSessionIdRef.current}`}
             title={title}
+            clearBackdrop={clearBackdrop}
             subtitle={subtitle}
             onClose={() => onCloseRef.current()}
             align={align}

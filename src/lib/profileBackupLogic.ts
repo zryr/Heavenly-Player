@@ -15,13 +15,12 @@ import { normalizeBookmarkTags } from './bookmarkLogic';
 import { sanitizeBookmarkNote } from './bookmarkMarkdown';
 import { normalizeEpisodesViewMode } from './episodePosterLogic';
 import { createDefaultShortcuts, mergeSavedShortcuts } from './shortcuts';
-import { createDefaultPreferences } from './storage';
+import { createDefaultPreferences, VALID_SHADER_MODES, VALID_SHADER_QUALITIES } from './storage';
+import { migrateAnimeLook } from './colorPresetLogic';
 import { normalizeSubtitleAppearance } from './subtitleStyleLogic';
 
 export const PROFILE_BACKUP_SCHEMA_VERSION = 1;
 const MAX_PROFILE_BACKUP_BYTES = 5 * 1024 * 1024;
-const VALID_SHADER_MODES = new Set<Anime4KMode>(['off', 'A', 'B', 'C', 'A+A', 'B+B', 'C+A']);
-const VALID_SHADER_QUALITIES = new Set<Anime4KQuality>(['mid', 'high']);
 
 export interface PlayerProfileBackupPayload {
   schemaVersion: number;
@@ -218,6 +217,9 @@ export function parsePlayerProfileBackup(rawText: string): ParsedProfileBackupRe
     saved.shortcuts && typeof saved.shortcuts === 'object' ? saved.shortcuts : null
   );
 
+  const mode = savedVideo.anime4kMode;
+  const quality = savedVideo.anime4kQuality;
+  const anime4kQuality = quality && VALID_SHADER_QUALITIES.has(quality) ? quality : 'mid';
   const normalizedPrefs: PersistentPreferences = {
     audio: {
       ...defaults.audio,
@@ -245,18 +247,14 @@ export function parsePlayerProfileBackup(rawText: string): ParsedProfileBackupRe
     video: {
       ...defaults.video,
       ...savedVideo,
-      anime4kMode: VALID_SHADER_MODES.has(savedVideo.anime4kMode as Anime4KMode)
-        ? (savedVideo.anime4kMode as Anime4KMode)
-        : 'off',
-      anime4kQuality: VALID_SHADER_QUALITIES.has(savedVideo.anime4kQuality as Anime4KQuality)
-        ? (savedVideo.anime4kQuality as Anime4KQuality)
-        : 'mid',
+      anime4kQuality,
       episodesViewMode: normalizeEpisodesViewMode(savedVideo.episodesViewMode),
       customPresets,
-      color: {
-        ...defaults.video.color,
-        ...(savedVideo.color ?? {}),
-      },
+      ...migrateAnimeLook(
+        { ...defaults.video.color, ...(savedVideo.color ?? {}) },
+        mode && VALID_SHADER_MODES.has(mode) ? mode : 'off',
+        anime4kQuality
+      ),
     },
     gestures: {
       ...defaults.gestures,

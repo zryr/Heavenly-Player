@@ -1,6 +1,7 @@
 import {
   getAnime4KShaderFiles,
   HOOK_MAIN,
+  liteOutputSize,
   planChain,
   poolTextures,
 } from '../lib/anime4kChain';
@@ -30,7 +31,9 @@ void main() {
   v_uv = p * 0.5 + 0.5;
 }`;
 
-const PRESENT_FRAG_SRC = `#version 300 es
+function presentFragment(lite: boolean): string {
+  return `#version 300 es
+${lite ? '#define LITE' : ''}
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -40,7 +43,22 @@ uniform float u_bri, u_con, u_sat, u_invGamma, u_warm;
 uniform vec2 u_hue;
 
 void main() {
-  vec3 c = texture(FRAME_raw, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+  vec3 c = texture(FRAME_raw, uv).rgb;
+#ifdef LITE
+  // Bilinear scaling + bounded detail enhancement in the same pass as color.
+  // Limit overshoot at ink lines and avoid amplifying flat-area compression noise.
+  vec2 d = 1.0 / vec2(textureSize(FRAME_raw, 0));
+  vec3 n = texture(FRAME_raw, uv - vec2(0.0, d.y)).rgb;
+  vec3 s = texture(FRAME_raw, uv + vec2(0.0, d.y)).rgb;
+  vec3 e = texture(FRAME_raw, uv + vec2(d.x, 0.0)).rgb;
+  vec3 w = texture(FRAME_raw, uv - vec2(d.x, 0.0)).rgb;
+  vec3 detail = c - 0.25 * (n + s + e + w);
+  float strength = smoothstep(0.008, 0.055, max(max(abs(detail.r), abs(detail.g)), abs(detail.b)));
+  vec3 lo = min(c, min(min(n,s), min(e,w)));
+  vec3 hi = max(c, max(max(n,s), max(e,w)));
+  c = clamp(c + strength * clamp(0.55 * detail, -0.055, 0.055), lo, hi);
+#endif
   if (u_color) {
     // Warmth shift
     c += vec3(u_warm, 0.0, -u_warm);
@@ -59,6 +77,7 @@ void main() {
   }
   fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
+}
 
 interface TexSlot {
   tex: WebGLTexture;
@@ -79,25 +98,16 @@ interface CompiledPass {
   fbo: WebGLFramebuffer | null;
 }
 
-const shaderTextCache = new Map<string, string>();
 const parsedPassCache = new Map<string, HookPass[]>();
 
 async function loadShaderPasses(fileName: string): Promise<HookPass[]> {
   const cached = parsedPassCache.get(fileName);
   if (cached) return cached;
 
-  let text = shaderTextCache.get(fileName);
-  if (!text) {
-    const url = new URL(`./vendor/anime4k/${fileName}`, document.baseURI).href;
-    const resp = await fetch(url);
-    if (!resp.ok) {
-      throw new Error(`Failed to fetch shader ${fileName} (HTTP ${resp.status})`);
-    }
-    text = await resp.text();
-    shaderTextCache.set(fileName, text);
-  }
-
-  const parsed = parseHookPasses(text);
+  const url = new URL(`./vendor/anime4k/${fileName}`, document.baseURI).href;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Failed to fetch shader ${fileName} (HTTP ${resp.status})`);
+  const parsed = parseHookPasses(await resp.text());
   parsedPassCache.set(fileName, parsed);
   return parsed;
 }
@@ -157,9 +167,8 @@ export class Anime4KWebGl2Processor {
     hue: 0,
   };
   private bypassCompare = false;
+  private hasRenderedFrame = false;
 
-  private srcW = 0;
-  private srcH = 0;
   private outW = 0;
   private outH = 0;
   private configSeq = 0;
@@ -188,15 +197,13 @@ export class Anime4KWebGl2Processor {
   }
 
   setColorSettings(color: Omit<VideoColorSettings, 'preset'>, bypassCompare: boolean): void {
+    const wasBypassed = this.bypassCompare;
     this.colorSettings = { ...color };
     this.bypassCompare = bypassCompare;
-    // Immediately re-present one frame when paused so sliders & Compare respond instantaneously
-    if (this.status === 'active' && this.lastGetSource) {
-      const src = this.lastGetSource();
-      if (src) {
-        this.renderSingleFrame(src, false);
-      }
-    }
+    if (this.status !== 'active' || bypassCompare) return;
+    // The final texture stays valid until the next frame. Sliders need only the color pass.
+    const src = this.lastGetSource?.();
+    if (src) this.renderSingleFrame(src, false, this.hasRenderedFrame && !wasBypassed);
   }
 
   private emit(
@@ -221,7 +228,9 @@ export class Anime4KWebGl2Processor {
     outputCanvas: HTMLCanvasElement | null,
     getSource: () => HTMLVideoElement | HTMLCanvasElement | null,
     nativeWidth: number,
-    nativeHeight: number
+    nativeHeight: number,
+    getFrameCount?: () => number | undefined,
+    getCanvasTime?: () => number | undefined
   ): Promise<void> {
     const seq = ++this.configSeq;
     this.stopLoop();
@@ -235,10 +244,9 @@ export class Anime4KWebGl2Processor {
       return;
     }
 
-    this.emit(
-      'initializing',
-      `Compiling Anime4K Mode ${mode} (${quality === 'high' ? 'High-end VL' : 'Mid-range M'})…`
-    );
+    const lite = mode === 'lite';
+    const label = lite ? 'Lite' : `Anime4K Mode ${mode} (${quality === 'high' ? 'VL' : 'M'})`;
+    this.emit('initializing', `Preparing ${label}…`);
 
     try {
       const files = getAnime4KShaderFiles(mode, quality);
@@ -263,7 +271,7 @@ export class Anime4KWebGl2Processor {
           antialias: false,
           depth: false,
           stencil: false,
-          powerPreference: 'high-performance',
+          powerPreference: lite ? 'low-power' : 'default',
           preserveDrawingBuffer: true,
         });
       }
@@ -306,14 +314,15 @@ export class Anime4KWebGl2Processor {
       this.gl = gl;
 
       const maxTex = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096;
-      const srcW = Math.max(16, Math.min(maxTex, Math.round(nativeWidth || 1280)));
-      const srcH = Math.max(16, Math.min(maxTex, Math.round(nativeHeight || 720)));
+      const srcW = Math.round(nativeWidth || 1280);
+      const srcH = Math.round(nativeHeight || 720);
+      if (Math.max(srcW, srcH) > maxTex) throw new Error('Source exceeds the GPU texture limit');
       const scale = srcW * 2 <= maxTex && srcH * 2 <= maxTex ? 2 : 1;
 
       const plan = planChain(ordered, srcW, srcH, scale);
       const { slotOf, slots } = poolTextures(plan);
 
-      const finalSize = plan.sizes[plan.final];
+      const finalSize = lite ? liteOutputSize(srcW, srcH, maxTex) : plan.sizes[plan.final];
       outputCanvas.width = finalSize.w;
       outputCanvas.height = finalSize.h;
 
@@ -343,7 +352,7 @@ export class Anime4KWebGl2Processor {
       const texOf = (id: number) => slotTex[slotOf[id]];
 
       const vs = this.compileShader(gl, gl.VERTEX_SHADER, VERT_SRC, 'vertex');
-      const compiled: CompiledPass[] = [];
+      const compiled = this.passes;
 
       const buildPass = (
         desc: string,
@@ -376,6 +385,8 @@ export class Anime4KWebGl2Processor {
           );
           const fbStatus = gl!.checkFramebufferStatus(gl!.FRAMEBUFFER);
           if (fbStatus !== gl!.FRAMEBUFFER_COMPLETE) {
+            gl!.deleteFramebuffer(fbo);
+            gl!.deleteProgram(program);
             throw new Error(`Framebuffer incomplete (${fbStatus}) for ${desc}`);
           }
         }
@@ -388,6 +399,13 @@ export class Anime4KWebGl2Processor {
           }))
           .filter((inp) => inp.loc !== null || inp.sizeLoc !== null);
 
+        // Sampler units and dimensions are constant for this program's lifetime.
+        gl!.useProgram(program);
+        let unit = 0;
+        for (const inp of boundInputs) {
+          if (inp.loc !== null) gl!.uniform1i(inp.loc, unit++);
+          if (inp.sizeLoc !== null) gl!.uniform2f(inp.sizeLoc, inp.tex.w, inp.tex.h);
+        }
         const passObj: CompiledPass = { desc, program, inputs: boundInputs, output, fbo };
         compiled.push(passObj);
         return passObj;
@@ -408,7 +426,7 @@ export class Anime4KWebGl2Processor {
 
       const presentPass = buildPass(
         'present',
-        PRESENT_FRAG_SRC,
+        presentFragment(lite),
         [{ name: 'FRAME', tex: texOf(plan.final) }],
         null
       );
@@ -429,7 +447,6 @@ export class Anime4KWebGl2Processor {
 
       this.vao = vao;
       this.videoTex = videoTex;
-      this.passes = compiled;
       this.presentPass = presentPass;
       this.presentUniforms = {
         color: gl.getUniformLocation(presentPass.program, 'u_color'),
@@ -441,8 +458,6 @@ export class Anime4KWebGl2Processor {
         hue: gl.getUniformLocation(presentPass.program, 'u_hue'),
       };
 
-      this.srcW = srcW;
-      this.srcH = srcH;
       this.outW = finalSize.w;
       this.outH = finalSize.h;
       this.slowFrameStreak = 0;
@@ -451,11 +466,12 @@ export class Anime4KWebGl2Processor {
       const immediateSrc = getSource();
       if (immediateSrc) {
         this.renderSingleFrame(immediateSrc, false);
+        if (this.status === 'fallback') return;
       }
 
       this.emit(
         'active',
-        `Anime4K Mode ${mode} (${quality === 'high' ? 'VL' : 'M'}, ${compiled.length} passes · ${srcW}×${srcH} → ${finalSize.w}×${finalSize.h})`,
+        `${label} · ${compiled.length} ${lite ? 'pass' : 'passes'} · ${srcW}×${srcH} → ${finalSize.w}×${finalSize.h}`,
         {
           passCount: compiled.length,
           outputWidth: finalSize.w,
@@ -463,11 +479,12 @@ export class Anime4KWebGl2Processor {
         }
       );
 
-      this.startLoop(getSource);
+      this.startLoop(getSource, getFrameCount, getCanvasTime);
     } catch (err) {
+      if (this.destroyed || seq !== this.configSeq) return;
       this.releasePipelineObjectsOnly();
       const reason = err instanceof Error ? err.message : 'Shader compilation failed';
-      this.emit('fallback', `Anime4K Mode ${mode} fallback: ${reason}. Playing native video.`);
+      this.emit('fallback', `${label} fallback: ${reason}. Playing native video.`);
     }
   }
 
@@ -490,7 +507,8 @@ export class Anime4KWebGl2Processor {
 
   private renderSingleFrame(
     source: HTMLVideoElement | HTMLCanvasElement,
-    trackPerf: boolean
+    trackPerf: boolean,
+    presentOnly = false
   ): boolean {
     const gl = this.gl;
     if (!gl || gl.isContextLost() || !this.videoTex || !this.canvas) return false;
@@ -504,11 +522,14 @@ export class Anime4KWebGl2Processor {
     const t0 = performance.now();
     try {
       gl.bindVertexArray(this.vao);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.videoTex.tex);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      if (!presentOnly) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.videoTex.tex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      }
 
       for (const pass of this.passes) {
+        if (presentOnly && pass !== this.presentPass) continue;
         gl.bindFramebuffer(gl.FRAMEBUFFER, pass.fbo);
         gl.viewport(
           0,
@@ -523,11 +544,7 @@ export class Anime4KWebGl2Processor {
           if (inp.loc !== null) {
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, inp.tex.tex);
-            gl.uniform1i(inp.loc, unit);
             unit += 1;
-          }
-          if (inp.sizeLoc !== null) {
-            gl.uniform2f(inp.sizeLoc, inp.tex.w, inp.tex.h);
           }
         }
 
@@ -556,6 +573,7 @@ export class Anime4KWebGl2Processor {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
+      this.hasRenderedFrame = true;
       if (trackPerf && !this.isSoftwareRenderer) {
         const elapsed = performance.now() - t0;
         if (elapsed > 95) {
@@ -583,43 +601,39 @@ export class Anime4KWebGl2Processor {
     }
   }
 
-  private startLoop(getSource: () => HTMLVideoElement | HTMLCanvasElement | null): void {
-    let lastSoftFinishedMs = performance.now();
-    let lastVideoTime = -1;
-    let lastCanvasDrawMs = 0;
-
+  private startLoop(
+    getSource: () => HTMLVideoElement | HTMLCanvasElement | null,
+    getFrameCount?: () => number | undefined,
+    getCanvasTime?: () => number | undefined
+  ): void {
+    let lastDraw = performance.now();
+    let lastFrame = this.hasRenderedFrame ? getFrameCount?.() : undefined;
+    const initialSource = getSource();
+    let lastTime = initialSource instanceof HTMLVideoElement ? initialSource.currentTime : getCanvasTime?.();
+    let lastCounterChange = lastDraw;
     const tick = () => {
       if (this.destroyed || this.status !== 'active' || !this.gl) return;
-      const src = getSource();
-      if (src) {
-        const now = performance.now();
-        const softInterval = this.isSoftwareRenderer ? 450 : 0;
-        const canDrawSoft = !this.isSoftwareRenderer || now - lastSoftFinishedMs >= softInterval;
-
-        if (canDrawSoft) {
-          if (src instanceof HTMLVideoElement) {
-            const ct = src.currentTime;
-            // Only re-run the multipass CNN chain when the decoded video timestamp actually changed
-            if (Math.abs(ct - lastVideoTime) > 0.0005) {
-              const isPlayingVideo = !src.paused && !src.ended;
-              if (this.renderSingleFrame(src, isPlayingVideo)) {
-                lastVideoTime = ct;
-                lastSoftFinishedMs = performance.now();
-              }
-            }
-          } else {
-            // MoviPlayer canvas source: pace cleanly (60Hz on GPU, ~2Hz on software renderer)
-            const minCanvasInterval = this.isSoftwareRenderer ? 450 : 15;
-            if (now - lastCanvasDrawMs >= minCanvasInterval) {
-              if (this.renderSingleFrame(src, true)) {
-                lastCanvasDrawMs = performance.now();
-                lastSoftFinishedMs = lastCanvasDrawMs;
-              }
-            }
-          }
-        }
-      }
       this.rafId = requestAnimationFrame(tick);
+      if (this.bypassCompare || document.hidden) return;
+      const elapsed = performance.now() - lastDraw;
+      if (this.isSoftwareRenderer && elapsed < 450) return;
+      const src = getSource();
+      if (!src) return;
+      const video = src instanceof HTMLVideoElement;
+      const time = video ? src.currentTime : getCanvasTime?.();
+      const frame = getFrameCount?.();
+      // A 24 fps movie on a 120 Hz screen only needs 24 GPU uploads per second.
+      // Fall back to the media clock if the browser stops counting hidden video frames.
+      if (frame !== lastFrame) lastCounterChange = performance.now();
+      if (this.hasRenderedFrame && frame === lastFrame) {
+        if (frame !== undefined && performance.now() - lastCounterChange < 250) return;
+        if (time !== undefined ? time === lastTime : frame !== undefined || elapsed < 15) return;
+      }
+      if (this.renderSingleFrame(src, !video || (!src.paused && !src.ended))) {
+        lastFrame = frame;
+        lastTime = time;
+        lastDraw = performance.now();
+      }
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -657,6 +671,7 @@ export class Anime4KWebGl2Processor {
         }
       }
     }
+    this.hasRenderedFrame = false;
     this.passes = [];
     this.presentPass = null;
     this.presentUniforms = null;
@@ -667,6 +682,8 @@ export class Anime4KWebGl2Processor {
 
   private releaseResources(): void {
     this.releasePipelineObjectsOnly();
+    // Drop the preserved output buffer when the upscaler is disabled.
+    if (this.canvas) this.canvas.width = this.canvas.height = 1;
     if (this.canvas && this.onContextLostBound) {
       this.canvas.removeEventListener('webglcontextlost', this.onContextLostBound);
     }
