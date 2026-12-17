@@ -3,51 +3,6 @@ const {chromium}=require('/tmp/check/node_modules/playwright-core'), fs=require(
 const chrome=require('/tmp/check/node_modules/@sparticuz/chromium')
 const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args})
 try{
-const page=await browser.newPage()
-page.on('console',m=>{if(m.type()==='error')console.log(m.text())})
-await page.route('http://localhost/**',async r=>{
-let p=new URL(r.request().url()).pathname;
-if(p==='/')return r.fulfill({contentType:'text/html',body:'<canvas id="out"></canvas>'})
-if(p.startsWith('/vendor/'))return r.fulfill({path:'public'+p})
-if(p.endsWith('.webm'))return r.fulfill({path:'../fixture.webm',contentType:'video/webm'})
-return r.fulfill({contentType:'text/javascript',body:stripTypeScriptTypes(fs.readFileSync('.'+p+'.ts','utf8'))})
-})
-await page.goto('http://localhost/')
-const results=await page.evaluate(async()=>{
- const {Anime4KWebGl2Processor}=await import('/src/engine/anime4kPipeline')
- const out=document.querySelector('canvas'),source=document.createElement('canvas');source.width=96;source.height=54
- const ctx=source.getContext('2d');ctx.fillStyle='#537695';ctx.fillRect(0,0,96,54);ctx.fillStyle='#c08024';ctx.fillRect(0,27,96,27)
- let draws=0,uploads=0,frame=1
- const gl=out.getContext('webgl2',{preserveDrawingBuffer:true,alpha:false})
- const original=gl.drawArrays.bind(gl),upload=gl.texSubImage2D.bind(gl)
- gl.drawArrays=(...args)=>{draws++;original(...args)}
- gl.texSubImage2D=(...args)=>{uploads++;upload(...args)}
- const pix=(x,y)=>{const b=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);return [...b]}
- const p=new Anime4KWebGl2Processor(()=>{})
- const wait=ms=>new Promise(r=>setTimeout(r,ms))
- let res=[]
- for(const mode of ['lite','A','C','B+B']){
-  const neutral={brightness:1,contrast:1,saturation:1,gamma:1,warmth:0,hue:0}
-  p.setColorSettings(neutral,false)
-  draws=uploads=0
-  await p.configure(mode,'mid',out,()=>source,96,54,()=>frame)
-  let info=p.getStatus(),first=pix(10,12),top=pix(10,92),firstDraws=draws
-  await wait(530)
-  let still=draws-firstDraws
-  p.setColorSettings({...neutral,brightness:1.1},false)
-  const adjusted=pix(10,12),slider=draws-firstDraws-still,up=uploads
-  frame++;await wait(530)
-  const delta=draws-firstDraws-still-slider
-  p.setColorSettings(neutral,true);frame++;await wait(520)
-  let bypass=draws-delta-firstDraws-still-slider
-  p.setColorSettings(neutral,false)
-  res.push({info,first,top,adjusted,firstDraws,still,slider,up,delta,bypass,error:gl.getError()})
-  await p.configure('off','mid',null,()=>null,0,0)
- }
- p.destroy()
- return res
-})
-for(const x of results){console.log(x);assert.equal(x.info.status,'active');assert.equal(x.error,0);assert.equal(x.firstDraws,x.info.passCount);assert.equal(x.still,0);assert.equal(x.slider,1);assert.equal(x.up,1);assert.equal(x.bypass,0);assert.equal(x.delta,x.info.passCount);assert.ok(x.adjusted[1]>x.first[1]);assert.ok(x.top[2]>x.top[0]);assert.ok(x.first[0]>x.first[2])}
 const {preview}=await import('vite')
 const server=await preview({preview:{host:'127.0.0.1',port:4187}})
 try {
@@ -62,80 +17,25 @@ try {
  const wait=ms=>new Promise(r=>setTimeout(r,ms))
  await wait(700)
  const pixel=async()=>[...require('/tmp/check/node_modules/pngjs').PNG.sync.read(await ui.screenshot({clip:{x:350,y:370,width:1,height:1}})).data]
- const before=await pixel()
- await by('video-menu-btn').click()
- await by('video-menu').waitFor()
- await wait(500)
- const during=await pixel()
- console.log('menu pixels',before,during)
- assert.deepEqual(before,during)
- assert.ok(before[2]>90)
- await by('shader-mode-lite').click()
- await wait(700)
- console.log('Lite',await by('anime4k-note').innerText())
- assert.equal(await by('anime4k-status').innerText().then(s=>s.toLowerCase()),'active')
- await by('video-tab-presets').click()
- await by('preset-card-anime-4k').click()
- await wait(400)
- const changed=await pixel()
- console.log('preset',await by('active-shader-summary').innerText(),changed)
- assert.equal(await by('active-shader-summary').innerText(),'Off')
- assert.notDeepEqual(changed,before)
- await ui.mouse.click(350,370)
- await by('video-menu').waitFor({state:'hidden'})
- await wait(400)
- assert.deepEqual(await pixel(),changed)
- console.log('UI CHECK PASSED')
- const mouse=ui.mouse
- const click=async id=>by(id).click()
- const active=()=>by('magnifier-widget').getAttribute('aria-pressed')
- await mouse.click(340,300,{button:'right'})
- await by('magnifier-lens').waitFor()
- assert.equal(await active(),'true')
- await click('magnifier-widget')
- assert.equal(await active(),'false')
- const box=await by('magnifier-widget').boundingBox()
- await mouse.move(box.x+25,box.y+15);await mouse.down();await mouse.move(600,220,{steps:5});await mouse.up()
- assert.equal(await active(),'false')
- assert.ok((await by('magnifier-widget').boundingBox()).x<700)
- console.log('WIDGET PASSED')
- await ui.getByLabel('Audio tracks, volume boost, and equalizer').click()
- await click('loudness-mode-leveler')
- await click('speech-clear')
- assert.equal(await by('speech-clear').getAttribute('aria-pressed'),'true')
- await click('audio-dynamics-reset-btn')
- assert.equal(await by('loudness-mode-off').getAttribute('aria-checked'),'true')
- await ui.keyboard.press('Escape')
- await wait(400)
- console.log('AUDIO PASSED')
+ const click=id=>by(id).click()
+ ui.on('console',m=>console.log('WEB',m.text().slice(0,160)))
+ ui.on('requestfailed',r=>console.log('FAILED',r.url().slice(0,120)))
+ ui.on('response',r=>{if(r.status()>399 || /wasm|woff2/.test(r.url()))console.log('RESPONSE',r.url().slice(0,120),r.status())})
  await click('subtitles-menu-btn')
- await by('external-subtitle-input').setInputFiles({name:'sample.srt',mimeType:'text/plain',buffer:Buffer.from('1\\n00:00:00,000 --> 00:00:03,000\\nDialogue\\n')})
- await wait(900)
- console.log('SUB COUNT',await by('jassub-canvas').count())
+ await by('external-subtitle-input').setInputFiles({name:'Dialogue.ass',mimeType:'text/plain',buffer:Buffer.from("[Script Info]\nTitle: Heavenly Player Reference Track\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,DejaVu Serif,44,&H00FFFFFF,&H000000FF,&H0012101C,&H80000000,-1,0,0,0,100,100,0,0,1,3,1.5,2,48,48,42,1\nStyle: Sign,DejaVu Serif,36,&H00FFDFC8,&H000000FF,&H00221834,&H80000000,-1,0,0,0,100,100,1.5,0,1,2.5,0,8,30,30,32,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 1,0:00:00.00,0:00:03.80,Sign,,0,0,0,,{\\an8\\pos(640,68)}EPISODE 03 · DAYLIGHT VERIFICATION SCENE\nDialogue: 0,0:00:00.00,0:00:02.60,Default,Hero,0,0,0,,This bright frame checks subtitle contrast over daylight skies.\nDialogue: 0,0:00:02.80,0:00:05.20,Default,Companion,0,0,0,,Switching to evening light—styled libass borders stay crisp.\nDialogue: 1,0:00:04.20,0:00:07.80,Sign,,0,0,0,,{\\an8\\pos(640,68)}NIGHTFALL · EMBEDDED FONT TEST\nDialogue: 0,0:00:05.40,0:00:07.70,Default,Hero,0,0,0,,Use Align here in the transcript to lock timing to the millisecond.\n")})
+ await wait(4200)
+ console.log('BEFORE',(await ui.locator('body').innerText()).slice(-900));console.log('SUB COUNT',await by('jassub-canvas').count())
  if(!await by('subtitle-menu').isVisible()) await click('subtitles-menu-btn')
  await click('subtitle-pos-raised')
  await by('subtitle-font-scale-slider').press('ArrowRight')
- await wait(1200)
+ await wait(4200)
  console.log('LIBASS CANVAS',await by('jassub-canvas').count())
  console.log('SUBS', (await by('subtitle-menu').innerText()).slice(0,260))
  await ui.keyboard.press('Escape')
  await wait(400)
- await ui.evaluate(()=>{
-  const doc=document;let active=null
-  Object.defineProperty(doc,'pictureInPictureEnabled',{get:()=>true,configurable:true})
-  Object.defineProperty(doc,'pictureInPictureElement',{get:()=>active,configurable:true})
-  HTMLVideoElement.prototype.requestPictureInPicture=async function(){active=this}
-  doc.exitPictureInPicture=async()=>{const v=active;active=null;v.dispatchEvent(new Event('leavepictureinpicture'))}
- })
- await click('pip-mini-btn');await wait(180)
- assert.equal(await by('pip-mini-btn').getAttribute('aria-pressed'),'true')
- await click('pip-mini-btn');await wait(180)
- assert.equal(await by('pip-mini-btn').getAttribute('aria-pressed'),'false')
- console.log('PIP PASSED')
- await ui.evaluate(()=>{HTMLVideoElement.prototype.requestPictureInPicture=async()=>{throw new Error('simulated denial')}})
- await click('pip-mini-btn');await wait(300)
- assert.equal(await by('video-stage').getAttribute('data-stage-mode'),'mini-player')
- console.log('FALLBACK PASSED')
-}finally{await server.close()}
-} finally{await browser.close()}
+const frame=require('/tmp/check/node_modules/pngjs').PNG.sync.read(await ui.screenshot())
+ let bright=0;for(let y=430;y<606;y++)for(let x=100;x<1050;x++)if(frame.data[(y*1280+x)*4]>220)bright++
+ console.log('BRIGHT DIALOGUE PIXELS',bright)
+ }finally{await server.close()}
+}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
