@@ -121,6 +121,17 @@ export interface Size2D {
   h: number;
 }
 
+// Estimate only the pooled shader textures and two output surfaces. The decoder,
+// subtitle canvas and Safari compositor still need their own memory.
+export function shaderBufferBytes(slots: Size2D[], output: Size2D, halfFloat: boolean): number {
+  return slots.reduce((bytes, size, i) =>
+    bytes + size.w * size.h * (i > 0 && halfFloat ? 8 : 4), output.w * output.h * 8);
+}
+
+export function usesMobileAppleGpu(platform: string, touchPoints: number, userAgent: string): boolean {
+  return /iPad|iPhone|iPod/.test(userAgent) || (platform === 'MacIntel' && touchPoints > 1);
+}
+
 /** Limit added pixels to a 1080p budget, with no downscaling of larger sources. */
 export function liteOutputSize(w: number, h: number, maxTextureSize: number): Size2D {
   const scale = Math.max(1, Math.min(2, Math.sqrt((1920 * 1080) / (w * h)), maxTextureSize / Math.max(w, h)));

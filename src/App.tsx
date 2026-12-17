@@ -26,6 +26,7 @@ import { AnimatePresence, MotionConfig, animate, motion, useMotionValue } from '
 
 import { AnimeSyncStatusBadge } from './components/AnimeSyncStatusBadge';
 import { AnimeTrackerPanel } from './components/AnimeTrackerPanel';
+import { VideoColorTransfer } from './components/VideoColorTransfer';
 import { AudioVisualizer } from './components/AudioVisualizer';
 import { BasicSubtitleOverlay } from './components/BasicSubtitleOverlay';
 import { BatteryOverlay } from './components/BatteryOverlay';
@@ -919,6 +920,8 @@ export default function App() {
     isControlsFocused,
   });
 
+  const getVisualizerAnalyser = useCallback(() => controllerRef.current?.getAnalyserNode() ?? null, []);
+
   // Create single authoritative MediaSessionController once
   useEffect(() => {
     const ctrl = new MediaSessionController({
@@ -1298,7 +1301,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       const ctrl = controllerRef.current;
       const snap = ctrl?.getSnapshot();
-      if (!ctrl || !snap || snap.status !== 'playing') return;
+      if (!ctrl || !snap || snap.status !== 'playing' || document.hidden) return;
 
       const rawSrc = ctrl.getRawVideoSource();
       const sampleCanvas = introSampleCanvasRef.current;
@@ -3178,6 +3181,34 @@ export default function App() {
     announce('Reset shaders and color to Natural');
   }, [announce]);
 
+  const refreshBusy = useRef(false);
+  const handleRefreshPicture = async () => {
+    const ctrl = controllerRef.current;
+    if (!ctrl || refreshBusy.current) return;
+    refreshBusy.current = true;
+    setActiveMenu(null);
+    setLensActive(false);
+    setMagnifierPos(null);
+    setSplitCompareActive(false);
+    // Keep the user's color values available for Compare while removing the filter cost.
+    setCompareBypass(true);
+    setPrefs(p => ({
+      ...p,
+      video: { ...p.video, anime4kMode: 'off' },
+      audio: { ...p.audio, showAudioVisualizer: false },
+    }));
+    flashPipNote('Refreshing picture…');
+    try {
+      const result = await ctrl.refreshPlayback();
+      if (result === 'cancelled') return;
+      flashPipNote(result === 'blocked' ? 'Picture refreshed. Tap Play to resume.' : 'Picture refreshed · Original');
+    } catch {
+      flashPipNote('Could not refresh the picture. Reopen the video to resume.');
+    } finally {
+      refreshBusy.current = false;
+    }
+  };
+
   // Picture-in-Picture / In-Page Mini-Player
   const pipBusy = useRef(false);
   const handleTogglePiPOrMini = useCallback(async () => {
@@ -3594,6 +3625,7 @@ export default function App() {
     gestureRef.current = next;
 
     if (next.lockedKind === 'brightness') {
+      setCompareBypass(false);
       setPrefs((p) => ({
         ...p,
         video: {
@@ -4174,14 +4206,8 @@ export default function App() {
     () =>
       buildVideoColorFilterCss(prefs.video.color, {
         bypass: compareBypass,
-        includeSvgGammaId: 'hp-video-gamma',
       }),
     [prefs.video.color, compareBypass]
-  );
-
-  const gammaExponent = useMemo(
-    () => Number((1 / Math.max(0.25, prefs.video.color.gamma)).toFixed(4)),
-    [prefs.video.color.gamma]
   );
 
   const isIdle = !session || session.status === 'idle';
@@ -4412,22 +4438,7 @@ export default function App() {
         isFullWindow ? 'fixed inset-0 z-50' : ''
       }`}
     >
-      {/* Hidden SVG nonlinear Gamma filter referenced strictly by video elements (never subtitles/chrome) */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute w-0 h-0 overflow-hidden"
-        focusable="false"
-      >
-        <defs>
-          <filter id="hp-video-gamma" colorInterpolationFilters="sRGB">
-            <feComponentTransfer>
-              <feFuncR type="gamma" amplitude="1" exponent={gammaExponent} offset="0" />
-              <feFuncG type="gamma" amplitude="1" exponent={gammaExponent} offset="0" />
-              <feFuncB type="gamma" amplitude="1" exponent={gammaExponent} offset="0" />
-            </feComponentTransfer>
-          </filter>
-        </defs>
-      </svg>
+      <VideoColorTransfer id="hp-video-gamma" color={prefs.video.color} />
 
       {/* Visually hidden live region for screen reader announcements */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -5068,7 +5079,7 @@ export default function App() {
           {/* Accurate Magnifier Lens (strictly z-15: above video & subtitles, below z-20/z-25 player chrome) */}
           {!isIdle && !isMiniPlayer && !isLocked && !activeMenu && session && (
             <MagnifierLens
-              showWidget={prefs.video.magnifierWidgetVisible}
+              showWidget={prefs.video.showMagnifierWidget}
               enabled={lensActive}
               onToggle={() => toggleLens()}
               strength={prefs.video.magnifierStrength}
@@ -5089,7 +5100,7 @@ export default function App() {
 
           {/* Subtle Web Audio Frequency Bar Chart Visualizer (bottom-right when music/high-energy detected) */}
           <AudioVisualizer
-            enabled={prefs.audio.visualizerEnabled}
+            enabled={prefs.audio.showAudioVisualizer}
             isPlaying={session?.status === 'playing'}
             controlsVisible={effectiveControlsVisible}
             miniPlayer={isMiniPlayer}
@@ -5101,7 +5112,7 @@ export default function App() {
                     prefs.video.autoSkipIntroDetection &&
                     autoSkipSuggestion))
             )}
-            getAnalyserNode={() => controllerRef.current?.getAnalyserNode() ?? null}
+            getAnalyserNode={getVisualizerAnalyser}
           />
 
           {/* Opt-in Manual Skip Intro / Skip Outro Button (chapter cues take priority; automated +90s transition cue otherwise) */}
@@ -5899,7 +5910,7 @@ export default function App() {
           actualPlaybackRate={session?.actualPlaybackRate ?? prefs.video.playbackRate}
           maxPlaybackRate={session?.maxPlaybackRate ?? 5}
           temporaryPlaybackRate={session?.temporaryPlaybackRate ?? null}
-          anime4kMode={prefs.video.anime4kMode}
+          anime4kMode={session?.diagnostics.anime4kStatus === 'active' ? session.anime4kMode : prefs.video.anime4kMode}
           anime4kQuality={prefs.video.anime4kQuality}
           anime4kStatus={session?.diagnostics.anime4kStatus ?? 'off'}
           anime4kNote={session?.diagnostics.anime4kNote}
@@ -5932,6 +5943,7 @@ export default function App() {
               return next;
             });
           }}
+          onRefreshPicture={session && !['idle', 'opening', 'error'].includes(session.status) ? handleRefreshPicture : undefined}
           onResetVisuals={handleResetVisuals}
           onUpdateVideoPref={(updater) =>
             setPrefs((p) => ({ ...p, video: updater(p.video) }))
@@ -5964,6 +5976,7 @@ export default function App() {
         widthClass="md:w-[380px]"
       >
         <MoreToolsMenu
+          onRefreshPicture={handleRefreshPicture}
           isDisabled={!session || session.status === 'idle' || session.status === 'opening' || session.status === 'error'}
           chaptersCount={normalizedChapters.length}
           bookmarksCount={currentFileBookmarks.length}
@@ -6135,7 +6148,7 @@ export default function App() {
           autoSkipIntroDetection={prefs.video.autoSkipIntroDetection}
           showBatteryOverlay={prefs.video.showBatteryOverlay}
           showShortcutOverlay={prefs.video.showShortcutOverlay}
-          visualizerEnabled={prefs.audio.visualizerEnabled}
+          visualizerEnabled={prefs.audio.showAudioVisualizer}
           shortcuts={prefs.shortcuts}
           schoolMode={prefs.schoolMode}
           providers={providers}
@@ -6189,7 +6202,7 @@ export default function App() {
             setPrefs((p) => ({ ...p, video: { ...p.video, showShortcutOverlay: enabled } }))
           }
           onToggleVisualizer={(enabled) =>
-            setPrefs((p) => ({ ...p, audio: { ...p.audio, visualizerEnabled: enabled } }))
+            setPrefs((p) => ({ ...p, audio: { ...p.audio, showAudioVisualizer: enabled } }))
           }
           onUpdateShortcuts={(next: ShortcutMap) =>
             setPrefs((p) => ({ ...p, shortcuts: next }))

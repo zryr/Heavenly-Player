@@ -222,9 +222,9 @@ export function advanceGestureMove(
   }
 
   if (next.lockedKind === 'brightness') {
-    // Dragging up increases picture brightness (0.4 to 1.6)
+    // Dragging up increases picture brightness (0.25 to 2)
     const delta = (-dy / Math.max(180, next.stageHeight * 0.55)) * 1.0;
-    const val = Math.round(Math.max(0.4, Math.min(1.6, next.startValue + delta)) * 100) / 100;
+    const val = Math.round(Math.max(0.25, Math.min(2, next.startValue + delta)) * 100) / 100;
     return {
       ...next,
       currentValue: val,

@@ -34,13 +34,13 @@ export const BUILT_IN_VISUAL_PRESETS: readonly BuiltInVisualPreset[] = [
     name: 'Anime 4K',
     description: 'Crisp Anime + Vivid Pop',
     // Midpoint of the two looks, rounded to the slider step. No resolution change.
-    color: { brightness: 1.02, contrast: 1.11, saturation: 1.22, gamma: 1.06, warmth: 0, hue: 0 },
+    color: { brightness: 1.04, contrast: 1.19, saturation: 1.42, gamma: 1.12, warmth: 0, hue: 0 },
   },
   {
     id: 'crisp-anime',
     name: 'Crisp Anime',
     description: 'Clean contrast and punchy cel saturation',
-    color: { brightness: 1.02, contrast: 1.1, saturation: 1.16, gamma: 1.05, warmth: -2, hue: 0 },
+    color: { brightness: 1.02, contrast: 1.24, saturation: 1.24, gamma: 1.08, warmth: -4, hue: 0 },
   },
   {
     id: 'warm-cinema',
@@ -52,7 +52,7 @@ export const BUILT_IN_VISUAL_PRESETS: readonly BuiltInVisualPreset[] = [
     id: 'vivid-pop',
     name: 'Vivid Pop',
     description: 'Lifted midtones and rich chroma for bright scenes',
-    color: { brightness: 1.03, contrast: 1.12, saturation: 1.28, gamma: 1.08, warmth: 2, hue: 0 },
+    color: { brightness: 1.06, contrast: 1.14, saturation: 1.6, gamma: 1.16, warmth: 4, hue: 0 },
   },
   {
     id: 'night-soft',
@@ -78,6 +78,12 @@ export function getBuiltInVisualPreset(id: string): BuiltInVisualPreset | undefi
   return BUILT_IN_VISUAL_PRESETS.find((p) => p.id === id);
 }
 
+const previousLooks: Record<string, number[]> = {
+  'anime-4k': [1.02, 1.11, 1.22, 1.06, 0, 0],
+  'crisp-anime': [1.02, 1.1, 1.16, 1.05, -2, 0],
+  'vivid-pop': [1.03, 1.12, 1.28, 1.08, 2, 0],
+};
+
 // Only migrate the exact look bundled with the old Mode A preset. Preserve manual
 // adjustments, independently selected shaders and user-created preset definitions.
 export function migrateAnimeLook(color: VideoColorSettings, anime4kMode: Anime4KMode, quality: Anime4KQuality) {
@@ -89,6 +95,13 @@ export function migrateAnimeLook(color: VideoColorSettings, anime4kMode: Anime4K
       color: { preset: color.preset, ...getBuiltInVisualPreset('anime-4k')!.color },
       anime4kMode: anime4kMode === 'A' && quality === 'mid' ? 'off' as const : anime4kMode,
     };
+  }
+  // Update only unedited built-ins from before the stronger preset curves.
+  const previous = previousLooks[color.preset];
+  if (Array.isArray(previous) &&
+      [color.brightness, color.contrast, color.saturation, color.gamma, color.warmth, color.hue]
+        .every((value, i) => value === previous[i])) {
+    return { color: { preset: color.preset, ...getBuiltInVisualPreset(color.preset)!.color }, anime4kMode };
   }
   return { color, anime4kMode };
 }
@@ -109,11 +122,11 @@ export function applyNonlinearGammaChannel(normalized01: number, gamma: number):
 
 /**
  * Builds the CSS `filter` string for video elements (strictly NOT applied to subtitles/UI).
- * Includes the SVG nonlinear gamma filter reference `#hp-video-gamma` whenever gamma != 1.00.
+ * Use the same sRGB channel transfer as the shader for gamma and white balance.
  */
 export function buildVideoColorFilterCss(
   color: Omit<VideoColorSettings, 'preset'>,
-  options?: { bypass?: boolean; includeSvgGammaId?: string }
+  options?: { bypass?: boolean; transferId?: string }
 ): string {
   if (options?.bypass) return 'none';
   const parts: string[] = [];
@@ -123,20 +136,18 @@ export function buildVideoColorFilterCss(
   if (Math.abs(color.contrast - 1) > 0.001) {
     parts.push(`contrast(${color.contrast.toFixed(2)})`);
   }
-  if (Math.abs(color.gamma - 1) > 0.005 && options?.includeSvgGammaId) {
-    parts.push(`url(#${options.includeSvgGammaId})`);
+  if (Math.abs(color.gamma - 1) > 0.005 || color.warmth !== 0) {
+    parts.push(`url(#${options?.transferId ?? 'hp-video-gamma'})`);
   }
   if (Math.abs(color.saturation - 1) > 0.001) {
     parts.push(`saturate(${color.saturation.toFixed(2)})`);
   }
-  if (color.warmth > 0) {
-    parts.push(`sepia(${(color.warmth / 90).toFixed(3)})`);
-  }
-  const totalHueDeg = Math.round(color.hue + (color.warmth < 0 ? color.warmth * 0.6 : 0));
-  if (totalHueDeg !== 0) {
-    parts.push(`hue-rotate(${totalHueDeg}deg)`);
-  }
+  if (color.hue !== 0) parts.push(`hue-rotate(${color.hue}deg)`);
   return parts.length > 0 ? parts.join(' ') : 'none';
+}
+
+export function warmthGain(warmth: number): number {
+  return Math.max(-30, Math.min(30, warmth)) / 100;
 }
 
 export function sanitizePresetName(raw: string): string {

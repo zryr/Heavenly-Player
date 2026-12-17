@@ -45,6 +45,8 @@ The static site needs a separate HTTPS Node service for MAL. It handles the code
 
 ### Playback controls
 
+- For a black or frozen picture, use **Color & Shaders → Shaders → Refresh picture** or **More → Refresh picture** on narrow screens. The player reopens the same source at your position, keeps your tracks, turns off the upscaler and visualizer, and shows Original. Pick a preset or move a slider to see colors again. If Safari suspends audio, tap Play. If Safari closes the tab, reopen the file from Continue Watching.
+- The magnifier button and audio visualizer start off. Enable the visualizer in **Player settings → Gestures → Audio energy visualizer**.
 - Right-click the video to toggle the magnifier. Show or hide its movable button in **Color & Shaders → Framing**. Drag the button to reposition it. Enable touch lens mode to drag the lens itself on a touchscreen.
 - In **Subtitles → Tracks**, change size and placement for ordinary bottom-center dialogue. Standard at 100% restores authored styling. Positioned signs, drawings, karaoke and other detected typesetting keep their authored layout. Backdrop choices apply to plain text.
 - In **Audio**, try Clear for speech or Leveler for volume normalization. Speech clarity adds a frequency adjustment over the saved equalizer. Leveler uses gated, smoothed RMS gain. DRC+ uses stronger Web Audio compression. These controls work on decoded audio and cannot isolate individual voices.

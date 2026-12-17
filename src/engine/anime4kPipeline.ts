@@ -4,7 +4,10 @@ import {
   liteOutputSize,
   planChain,
   poolTextures,
+  shaderBufferBytes,
+  usesMobileAppleGpu,
 } from '../lib/anime4kChain';
+import { warmthGain } from '../lib/colorPresetLogic';
 import { buildFragmentSource, parseHookPasses, type HookPass } from '../lib/mpvHooks';
 import type {
   Anime4KMode,
@@ -60,20 +63,16 @@ void main() {
   c = clamp(c + strength * clamp(0.55 * detail, -0.055, 0.055), lo, hi);
 #endif
   if (u_color) {
-    // Warmth shift
-    c += vec3(u_warm, 0.0, -u_warm);
-    float y = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    float u = (c.b - y) / 1.8556;
-    float v = (c.r - y) / 1.5748;
-    // Real nonlinear midtone Gamma (VLC/mpv convention) applied independently of brightness
-    float Y = pow(clamp(u_con * (y - 0.5) + 0.5 + (u_bri - 1.0), 0.0, 1.0), u_invGamma);
-    float U = u_sat * (u * u_hue.x + v * u_hue.y);
-    float V = u_sat * (v * u_hue.x - u * u_hue.y);
-    c = vec3(
-      Y + 1.5748 * V,
-      Y - 0.1873 * U - 0.4681 * V,
-      Y + 1.8556 * U
-    );
+    // Match native video, Movi canvas and preview cards in sRGB filter order.
+    c = clamp(c * u_bri, 0.0, 1.0);
+    c = clamp((c - 0.5) * u_con + 0.5, 0.0, 1.0);
+    c = clamp(pow(c, vec3(u_invGamma)) * vec3(1.0 + u_warm, 1.0, 1.0 - u_warm), 0.0, 1.0);
+    const vec3 luma = vec3(0.213, 0.715, 0.072);
+    c = clamp(mix(vec3(dot(c, luma)), c, u_sat), 0.0, 1.0);
+    // CSS hue-rotate matrix, expressed as luma + cosine and sine terms.
+    float y = dot(c, luma);
+    vec3 spin = vec3(c.b - y, dot(c, vec3(0.143, 0.140, -0.283)), y - c.r);
+    c = vec3(y) + u_hue.x * (c - y) + u_hue.y * spin;
   }
   fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
@@ -230,7 +229,8 @@ export class Anime4KWebGl2Processor {
     nativeWidth: number,
     nativeHeight: number,
     getFrameCount?: () => number | undefined,
-    getCanvasTime?: () => number | undefined
+    getCanvasTime?: () => number | undefined,
+    memoryFallback = false
   ): Promise<void> {
     const seq = ++this.configSeq;
     this.stopLoop();
@@ -245,7 +245,7 @@ export class Anime4KWebGl2Processor {
     }
 
     const lite = mode === 'lite';
-    const label = lite ? 'Lite' : `Anime4K Mode ${mode} (${quality === 'high' ? 'VL' : 'M'})`;
+    const label = lite ? (memoryFallback ? 'Lite (reduced GPU memory)' : 'Lite') : `Anime4K Mode ${mode} (${quality === 'high' ? 'VL' : 'M'})`;
     this.emit('initializing', `Preparing ${label}…`);
 
     try {
@@ -275,7 +275,8 @@ export class Anime4KWebGl2Processor {
           preserveDrawingBuffer: true,
         });
       }
-      if (!gl) {
+      if (!gl || gl.isContextLost()) {
+        this.releaseResources();
         this.emit(
           'unsupported',
           'WebGL2 is unavailable on this browser/device — playing native unfiltered video.'
@@ -302,6 +303,7 @@ export class Anime4KWebGl2Processor {
           e.preventDefault();
           if (!this.destroyed && this.mode !== 'off') {
             this.stopLoop();
+            this.releaseResources();
             this.emit(
               'fallback',
               'WebGL2 context lost — reverted cleanly to unfiltered playback.'
@@ -323,16 +325,30 @@ export class Anime4KWebGl2Processor {
       const { slotOf, slots } = poolTextures(plan);
 
       const finalSize = lite ? liteOutputSize(srcW, srcH, maxTex) : plan.sizes[plan.final];
-      outputCanvas.width = finalSize.w;
-      outputCanvas.height = finalSize.h;
 
       // Check float/half-float render target support; fall back gracefully to RGBA8 if unavailable
       const hasFloatRt =
         Boolean(gl.getExtension('EXT_color_buffer_float')) ||
         Boolean(gl.getExtension('EXT_color_buffer_half_float'));
 
+      // A texture can fit MAX_TEXTURE_SIZE while the complete chain exhausts an iPad.
+      // This is a conservative app budget, not a claim about the OS memory limit.
+      if (usesMobileAppleGpu(navigator.platform, navigator.maxTouchPoints, navigator.userAgent) &&
+          shaderBufferBytes(slots, finalSize, hasFloatRt) > 96 * 1024 * 1024) {
+        if (!lite) {
+          return this.configure('lite', quality, outputCanvas, getSource, srcW, srcH, getFrameCount, getCanvasTime, true);
+        }
+        throw new Error('Even Lite exceeds the mobile graphics memory budget');
+      }
+      if (outputCanvas.width !== finalSize.w) outputCanvas.width = finalSize.w;
+      if (outputCanvas.height !== finalSize.h) outputCanvas.height = finalSize.h;
+      if (gl.drawingBufferWidth !== finalSize.w || gl.drawingBufferHeight !== finalSize.h) {
+        throw new Error('The GPU could not create the output surface');
+      }
+
       const makeTex = (w: number, h: number, preferHalf: boolean): TexSlot => {
-        const tex = gl!.createTexture()!;
+        const tex = gl!.createTexture();
+        if (!tex) throw new Error('Not enough GPU memory for a texture');
         gl!.bindTexture(gl!.TEXTURE_2D, tex);
         const internalFormat = preferHalf && hasFloatRt ? gl!.RGBA16F : gl!.RGBA8;
         gl!.texStorage2D(gl!.TEXTURE_2D, 1, internalFormat, w, h);
@@ -349,6 +365,7 @@ export class Anime4KWebGl2Processor {
       const slotTex: TexSlot[] = slots.map((s, idx) =>
         idx === 0 ? videoTex : makeTex(s.w, s.h, true)
       );
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU texture allocation failed');
       const texOf = (id: number) => slotTex[slotOf[id]];
 
       const vs = this.compileShader(gl, gl.VERTEX_SHADER, VERT_SRC, 'vertex');
@@ -469,7 +486,7 @@ export class Anime4KWebGl2Processor {
         if (this.status === 'fallback') return;
       }
 
-      this.emit(
+      const showOutput = () => this.emit(
         'active',
         `${label} · ${compiled.length} ${lite ? 'pass' : 'passes'} · ${srcW}×${srcH} → ${finalSize.w}×${finalSize.h}`,
         {
@@ -479,10 +496,12 @@ export class Anime4KWebGl2Processor {
         }
       );
 
-      this.startLoop(getSource, getFrameCount, getCanvasTime);
+      // Keep the original surface visible until a decoded frame has actually drawn.
+      if (this.hasRenderedFrame) showOutput();
+      this.startLoop(getSource, getFrameCount, getCanvasTime, showOutput);
     } catch (err) {
       if (this.destroyed || seq !== this.configSeq) return;
-      this.releasePipelineObjectsOnly();
+      this.releaseResources();
       const reason = err instanceof Error ? err.message : 'Shader compilation failed';
       this.emit('fallback', `${label} fallback: ${reason}. Playing native video.`);
     }
@@ -565,7 +584,7 @@ export class Anime4KWebGl2Processor {
             gl.uniform1f(this.presentUniforms.con, c.contrast);
             gl.uniform1f(this.presentUniforms.sat, c.saturation);
             gl.uniform1f(this.presentUniforms.invGamma, 1 / Math.max(0.25, c.gamma));
-            gl.uniform1f(this.presentUniforms.warm, c.warmth / 300);
+            gl.uniform1f(this.presentUniforms.warm, warmthGain(c.warmth));
             gl.uniform2f(this.presentUniforms.hue, Math.cos(hueRad), Math.sin(hueRad));
           }
         }
@@ -573,6 +592,8 @@ export class Anime4KWebGl2Processor {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
+      // Check allocation/draw failures on startup only, never stall every video frame.
+      if (!this.hasRenderedFrame && gl.getError() !== gl.NO_ERROR) throw new Error('GPU first frame failed');
       this.hasRenderedFrame = true;
       if (trackPerf && (!this.isSoftwareRenderer || this.mode === 'lite')) {
         const elapsed = performance.now() - t0;
@@ -580,7 +601,7 @@ export class Anime4KWebGl2Processor {
           this.slowFrameStreak += 1;
           if (this.slowFrameStreak >= 24) {
             this.stopLoop();
-            this.releasePipelineObjectsOnly();
+            this.releaseResources();
             this.emit(
               'fallback',
               `Sustained slow GPU frame times in Mode ${this.mode} — automatically returned to native playback.`
@@ -594,7 +615,7 @@ export class Anime4KWebGl2Processor {
       return true;
     } catch (err) {
       this.stopLoop();
-      this.releasePipelineObjectsOnly();
+      this.releaseResources();
       const msg = err instanceof Error ? err.message : 'WebGL2 draw error';
       this.emit('fallback', `Anime4K stopped (${msg}) — returned to native playback.`);
       return false;
@@ -603,8 +624,9 @@ export class Anime4KWebGl2Processor {
 
   private startLoop(
     getSource: () => HTMLVideoElement | HTMLCanvasElement | null,
-    getFrameCount?: () => number | undefined,
-    getCanvasTime?: () => number | undefined
+    getFrameCount: (() => number | undefined) | undefined,
+    getCanvasTime: (() => number | undefined) | undefined,
+    showOutput: () => void
   ): void {
     let lastDraw = performance.now();
     let lastFrame = this.hasRenderedFrame ? getFrameCount?.() : undefined;
@@ -612,7 +634,7 @@ export class Anime4KWebGl2Processor {
     let lastTime = initialSource instanceof HTMLVideoElement ? initialSource.currentTime : getCanvasTime?.();
     let lastCounterChange = lastDraw;
     const tick = () => {
-      if (this.destroyed || this.status !== 'active' || !this.gl) return;
+      if (this.destroyed || (this.status !== 'active' && this.status !== 'initializing') || !this.gl) return;
       this.rafId = requestAnimationFrame(tick);
       if (this.bypassCompare || document.hidden) return;
       const elapsed = performance.now() - lastDraw;
@@ -630,6 +652,7 @@ export class Anime4KWebGl2Processor {
         if (time !== undefined ? time === lastTime : frame !== undefined || elapsed < 15) return;
       }
       if (this.renderSingleFrame(src, !video || (!src.paused && !src.ended))) {
+        if (this.status === 'initializing') showOutput();
         lastFrame = frame;
         lastTime = time;
         lastDraw = performance.now();

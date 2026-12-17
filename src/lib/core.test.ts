@@ -203,10 +203,12 @@ import {
   splitEpisodeMatchSegments,
 } from './episodePosterLogic';
 import { computeDisplayedVideoRect, computeMagnifierSample } from './magnifierLogic';
-import { getAnime4KShaderFiles, HOOK_MAIN, liteOutputSize, planChain, poolTextures } from './anime4kChain';
+import { getAnime4KShaderFiles, HOOK_MAIN, liteOutputSize, planChain, poolTextures, shaderBufferBytes, usesMobileAppleGpu } from './anime4kChain';
 import { buildFragmentSource, parseHookPasses } from './mpvHooks';
 import {
   applyNonlinearGammaChannel,
+  buildVideoColorFilterCss,
+  warmthGain,
   BUILT_IN_VISUAL_PRESETS,
   migrateAnimeLook,
   createCustomVisualPreset,
@@ -897,6 +899,31 @@ test('anime4kChain maps all 6 real shader modes distinctly and parses real upstr
     assert.ok(frag.includes('#version 300 es') && frag.includes('void main()'));
   }
   assert.equal(serialized.size, modes.length, 'Every Anime4K mode must have a distinct shader chain');
+});
+
+test('picture controls use signed warmth, real gamma, and the same preview filter order', () => {
+  const neutral = BUILT_IN_VISUAL_PRESETS.find(p => p.id === 'neutral')!.color;
+  assert.equal(buildVideoColorFilterCss(neutral), 'none');
+  assert.equal(warmthGain(-30), -0.3);
+  assert.equal(warmthGain(30), 0.3);
+  assert.equal(buildVideoColorFilterCss({ ...neutral, warmth: -20 }), 'url(#hp-video-gamma)');
+  const look = { ...neutral, contrast: 1.21, gamma: 1.03, saturation: 1.45, hue: 30 };
+  assert.equal(buildVideoColorFilterCss(look, { transferId: 'preview' }),
+    'contrast(1.21) url(#preview) saturate(1.45) hue-rotate(30deg)');
+  assert.equal(buildVideoColorFilterCss(look, { bypass: true }), 'none');
+  const old = { ...neutral, preset: 'anime-4k', brightness: 1.02, contrast: 1.11, saturation: 1.22, gamma: 1.06 };
+  assert.equal(migrateAnimeLook(old, 'lite', 'mid').color.saturation, 1.42);
+  assert.equal(migrateAnimeLook({ ...old, warmth: 3 }, 'lite', 'mid').color.saturation, 1.22);
+});
+
+test('mobile GPU budget counts pooled targets, native source and preserved output', () => {
+  const fullHD = { w: 1920, h: 1080 };
+  const uhd = { w: 3840, h: 2160 };
+  assert.equal(shaderBufferBytes([fullHD], fullHD, true), 1920 * 1080 * 12);
+  assert.ok(shaderBufferBytes([fullHD, fullHD, uhd], uhd, true) > 96 * 1024 * 1024);
+  assert.equal(usesMobileAppleGpu('MacIntel', 5, 'Safari'), true);
+  assert.equal(usesMobileAppleGpu('MacIntel', 0, 'Safari'), false);
+  assert.equal(usesMobileAppleGpu('iPad', 1, 'iPad Safari'), true);
 });
 
 test('colorPresetLogic computes true nonlinear midtone gamma and handles custom preset CRUD + fallback', () => {
@@ -5134,6 +5161,18 @@ test('storage loaders, thumbnail pruner, and episode poster resolver survive mal
     const prefs = loadPreferences();
     assert.equal(prefs.video.anime4kMode, 'off');
     assert.equal(prefs.video.episodesViewMode, 'grid');
+    assert.equal(createDefaultPreferences().audio.showAudioVisualizer, false);
+    assert.equal(createDefaultPreferences().video.showMagnifierWidget, false);
+    mockStore.set('hp_prefs_v1', JSON.stringify({
+      video: { magnifierWidgetVisible: true }, audio: { visualizerEnabled: true },
+    }));
+    assert.equal(loadPreferences().video.showMagnifierWidget, false);
+    assert.equal(loadPreferences().audio.showAudioVisualizer, false);
+    mockStore.set('hp_prefs_v1', JSON.stringify({
+      video: { showMagnifierWidget: true }, audio: { showAudioVisualizer: true },
+    }));
+    assert.equal(loadPreferences().video.showMagnifierWidget, true);
+    assert.equal(loadPreferences().audio.showAudioVisualizer, true);
     assert.ok(Array.isArray(prefs.audio.eq.bands));
 
     const fileStore = loadPerFileStore();
