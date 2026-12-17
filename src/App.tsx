@@ -1607,8 +1607,16 @@ export default function App() {
       }
 
       const label = inferFolderLabel(entries, explicitLabel || reconnectTarget?.label);
+      // Repeated recovery should not fill Recent Folders with copies. Only reuse
+      // an input folder with the same paths, sizes and a verified episode.
+      const previousFolder = resume && enriched.length <= 120
+        ? recentFolders.find(folder =>
+            folder.sourceKind === 'input' && folder.label === label && folder.fileCount === enriched.length &&
+            folder.files[resumeIndex]?.fileId === resume.record.fileId &&
+            enriched.every((ep, i) => ep.relativePath === folder.files[i]?.relativePath && ep.fileSize === folder.files[i]?.fileSize))
+        : undefined;
       const folderId =
-        reconnectTarget?.id || `folder:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
+        reconnectTarget?.id || previousFolder?.id || `folder:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
 
       let savedHandle = false;
       if (dirHandle) {
@@ -1671,7 +1679,7 @@ export default function App() {
         announce(msg);
       }
     },
-    [handleOpenFile, flashPipNote, announce]
+    [handleOpenFile, flashPipNote, announce, recentFolders]
   );
 
   const handleRemoveFromTempPlaylist = useCallback(
@@ -1924,7 +1932,7 @@ export default function App() {
       try {
         const file = await handle.getFile();
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         await handleOpenFile(file, { fileHandle: handle });
         return true;
@@ -1949,12 +1957,11 @@ export default function App() {
       }
       const queueIdx = episodeQueue.findIndex(
         (ep) =>
-          (ep.fileId && ep.fileId === record.fileId) ||
-          (ep.fileName === record.fileName && ep.fileSize === record.fileSize)
+          ep.fileId === record.fileId
       );
       if (queueIdx >= 0) {
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         handleSelectEpisode(queueIdx);
         return;
@@ -1980,12 +1987,11 @@ export default function App() {
       // 2. If this file is already loaded in the current episode queue, play it right away at saved spot
       const queueIdx = episodeQueue.findIndex(
         (ep) =>
-          (ep.fileId && ep.fileId === record.fileId) ||
-          (ep.fileName === record.fileName && ep.fileSize === record.fileSize)
+          ep.fileId === record.fileId
       );
       if (queueIdx >= 0) {
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         handleSelectEpisode(queueIdx);
         return;
@@ -3328,7 +3334,11 @@ export default function App() {
     flashPipNote('Rebuilding playback…');
     try {
       const result = await ctrl.refreshPlayback();
-      if (result === 'cancelled') return;
+      if (result === 'cancelled') {
+        setRecoveryHint(false);
+        setPipNote(null);
+        return;
+      }
       if (!checkpoint || result === 'blocked') {
         flashPipNote(result === 'blocked' ? 'Tap Play to resume.' : 'Playback restarted · Original');
       } else {
