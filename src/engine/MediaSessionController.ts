@@ -674,8 +674,12 @@ export class MediaSessionController {
     if ((!file && !url) || this.status === 'opening' || this.refreshSessionId === this.sessionId) {
       return 'cancelled';
     }
-    const position = this.currentTime;
-    const resume = this.status === 'playing' || this.status === 'buffering';
+    // Read the actual element when a seek or a visibility change has outrun the UI tick.
+    const video = this.engine === 'native' ? this.nativeVideo : null;
+    const position = video && Number.isFinite(video.currentTime) ? video.currentTime : this.currentTime;
+    const resume = video
+      ? !video.paused && !video.ended
+      : this.status === 'playing' || this.status === 'buffering';
     const audioId = this.audioTracks.find(track => track.active)?.id;
     const audioDelay = this.audioDelayMs;
     const subtitleId = this.activeSubtitleTrackId;
