@@ -113,6 +113,7 @@ export interface MediaSessionSnapshot {
 }
 
 export interface MediaSessionCallbacks {
+  onRefreshSurfaces?: () => void;
   onSnapshot: (snapshot: MediaSessionSnapshot) => void;
   onMediaReady: (info: {
     sessionId: number;
@@ -489,6 +490,7 @@ export class MediaSessionController {
 
     await this.teardownCurrentEngine();
     if (seq !== this.sessionId) return;
+    if (seq === this.refreshSessionId) this.rebuildSurfaces();
 
     this.currentFile = file;
     this.currentDisplayName = file.name;
@@ -599,6 +601,7 @@ export class MediaSessionController {
     await this.teardownCurrentEngine();
     if (seq !== this.sessionId) return;
 
+    if (seq === this.refreshSessionId) this.rebuildSurfaces();
     const displayName = options?.displayName?.trim() || url;
     this.currentFile = null;
     this.currentDisplayName = displayName;
@@ -665,6 +668,15 @@ export class MediaSessionController {
       });
       this.emitSnapshot();
     }
+  }
+
+  private rebuildSurfaces(): void {
+    if (!this.callbacks.onRefreshSurfaces) return;
+    // A Web Audio source is bound to a single HTMLMediaElement for its lifetime.
+    // Drop it only after the old decoder and subtitle worker have stopped.
+    this.audioGraph.destroy();
+    this.callbacks.onRefreshSurfaces();
+    this.audioGraph.setAudioDynamics(this.volumeBoostPct, this.loudnessMode);
   }
 
   /** Restart the decoder without re-importing a file or replaying new-media prompts. */

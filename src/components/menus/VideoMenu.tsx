@@ -102,6 +102,7 @@ interface VideoMenuProps {
   getRawVideoSource: () => HTMLVideoElement | HTMLCanvasElement | null;
   onToggleCompare: () => void;
   onToggleSplitCompare?: () => void;
+  onReloadPicture?: () => void;
   onRefreshPicture?: () => void;
   onResetVisuals: () => void;
   onUpdateVideoPref: (updater: (prev: VideoPreference) => VideoPreference) => void;
@@ -155,6 +156,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
   onToggleCompare,
   onToggleSplitCompare,
   onRefreshPicture,
+  onReloadPicture,
   onResetVisuals,
   onUpdateVideoPref,
   onPlaybackRateChange,
@@ -770,7 +772,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
       {/* ==================== SHADERS TAB ==================== */}
       {tab === 'shaders' && (
         <div className="space-y-4">
-          {onRefreshPicture && <RefreshPictureButton onRefresh={onRefreshPicture} />}
+          {onRefreshPicture && <RefreshPictureButton onRefresh={onRefreshPicture} onReload={onReloadPicture} />}
           {/* Performance / Weight Tier */}
           <div>
             <div className="flex items-center justify-between mb-1.5">

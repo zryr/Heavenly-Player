@@ -1,3 +1,6 @@
+import { flushSync } from 'react-dom';
+import { usesMobileAppleGpu } from './lib/anime4kChain';
+import { clearReload, findResumeFile, readReload, rememberReload } from './lib/localRecovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -171,6 +174,7 @@ import {
   groupEpisodesBySeason,
   inferFolderLabel,
   isExternalSubtitleFilename,
+  isPlayableVideoFilename,
   matchReimportedFileConservatively,
   removeEpisodeFromQueue,
   resolveCompanionSubtitlesForDrop,
@@ -321,7 +325,13 @@ import type {
   ShortcutMap,
 } from './types/player';
 
+const appleMobile = typeof navigator !== 'undefined' &&
+  usesMobileAppleGpu(navigator.platform, navigator.maxTouchPoints, navigator.userAgent);
+
 export default function App() {
+  const [surfaceKey, setSurfaceKey] = useState(0);
+  const [reloadTarget, setReloadTarget] = useState(readReload);
+  useEffect(() => { clearReload(); }, []);
   const [prefs, setPrefs] = useState<PersistentPreferences>(() => loadPreferences());
   const [fileStore, setFileStore] = useState<PerFileStore>(() => loadPerFileStore());
   const [providers, setProviders] = useState<
@@ -477,9 +487,9 @@ export default function App() {
   const [thumbnailSampler] = useState(() => new SeekThumbnailSampler());
 
   // Home screen Continue Watching 5-video carousel modal & URL/Magnet state
-  const [continueCarouselOpen, setContinueCarouselOpen] = useState(false);
-  const [continueCarouselInitialId, setContinueCarouselInitialId] = useState<string | null>(null);
-  const pendingContinueSeekRef = useRef<{ positionSec: number } | null>(null);
+  const [continueCarouselOpen, setContinueCarouselOpen] = useState(Boolean(reloadTarget));
+  const [continueCarouselInitialId, setContinueCarouselInitialId] = useState<string | null>(reloadTarget?.fileId ?? null);
+  const pendingContinueSeekRef = useRef<{ positionSec: number; fileId?: string; safeMode?: boolean } | null>(null);
   const [homeLinkError, setHomeLinkError] = useState<string | null>(null);
   const [inspectedMagnet, setInspectedMagnet] = useState<ActiveMagnetInspectState | null>(null);
 
@@ -925,6 +935,16 @@ export default function App() {
   // Create single authoritative MediaSessionController once
   useEffect(() => {
     const ctrl = new MediaSessionController({
+      onRefreshSurfaces: () => {
+        if (ctrl !== controllerRef.current) return;
+        flushSync(() => setSurfaceKey(key => key + 1));
+        ctrl.attachElements({
+          moviCanvas: moviCanvasRef.current,
+          nativeVideo: nativeVideoRef.current,
+          subtitleLayer: subtitleLayerRef.current,
+          anime4kCanvas: anime4kCanvasRef.current,
+        });
+      },
       onSnapshot: (snap) => {
         setSession(snap);
         if (snap.videoWidth > 0 && snap.videoHeight > 0) {
@@ -1003,8 +1023,13 @@ export default function App() {
         }
 
         // 3. Apply saved Anime4K WebGL2 mode if opted in and supported
-        ctrl.setVisualColor(curPrefs.video.color, false);
-        if (curPrefs.video.anime4kMode !== 'off' && webgl2Supported) {
+        const requested = pendingContinueSeekRef.current;
+        const pendingContinue = !requested?.fileId || requested.fileId === fileId ? requested : null;
+        pendingContinueSeekRef.current = null;
+        const safeMode = Boolean(pendingContinue?.safeMode);
+        ctrl.setVisualColor(curPrefs.video.color, safeMode);
+        setCompareBypass(safeMode);
+        if (!safeMode && curPrefs.video.anime4kMode !== 'off' && webgl2Supported) {
           ctrl
             .setAnime4KConfig(curPrefs.video.anime4kMode, curPrefs.video.anime4kQuality)
             .catch(() => {});
@@ -1018,9 +1043,7 @@ export default function App() {
         setAnimeSearchError(null);
 
         // 5. If launched from Continue Watching re-import modal, jump straight to the saved spot
-        const pendingContinue = pendingContinueSeekRef.current;
-        if (pendingContinue && pendingContinue.positionSec > 0.5) {
-          pendingContinueSeekRef.current = null;
+        if (pendingContinue && (pendingContinue.positionSec > 0.5 || pendingContinue.fileId)) {
           setPendingResume(null);
           setPendingAutoSubtitlePicker(false);
           ctrl
@@ -1029,7 +1052,6 @@ export default function App() {
             .catch(() => {});
           return;
         }
-        pendingContinueSeekRef.current = null;
 
         // 6. Sequenced blocking prompts: Resume FIRST, then Missing Subtitle Picker
         const applyResumeDecision = (existingResume: ResumeRecord | undefined) => {
@@ -1463,7 +1485,9 @@ export default function App() {
       }
 
       const curPrefs = prefsRef.current;
-      thumbnailSampler.attachFile(file);
+      // Safari can preload a second copy of the episode just to generate seek previews.
+      // Keep the live thumbnail cache without the extra decoder on iPad and for MKV.
+      thumbnailSampler.attachFile(appleMobile || /\.mkv$/i.test(file.name) || pendingContinueSeekRef.current?.safeMode ? null : file);
       await controllerRef.current?.openFile(file, {
         initialVolume: curPrefs.audio.volume,
         initialMuted: curPrefs.audio.muted,
@@ -1504,7 +1528,8 @@ export default function App() {
       explicitLabel?: string,
       dirHandle?: FileSystemDirectoryHandle,
       reconnectTarget?: RecentFolderRecord | null,
-      explicitSubtitleEntries: RawFolderFileEntry[] = []
+      explicitSubtitleEntries: RawFolderFileEntry[] = [],
+      resume?: { file: File; record: ResumeRecord; safeMode: boolean }
     ) => {
       const sorted = buildSortedEpisodeQueue(entries);
       if (sorted.length === 0) {
@@ -1520,11 +1545,16 @@ export default function App() {
           ? [...explicitSubtitleEntries, ...inlineSubtitles]
           : [];
 
-      // Compute file fingerprints for conservative matching & resume progress bars (bounded for responsiveness)
+      const resumeIndex = resume ? sorted.findIndex(item => item.file === resume.file) : -1;
+      if (resume && resumeIndex < 0) throw new Error('Select the folder containing the saved video.');
+      // A targeted reimport has already verified the episode. Avoid reading every
+      // other file just to build the queue, especially with cloud-backed folders.
       const enriched: EpisodeQueueItem[] = await Promise.all(
         sorted.map(async (item, idx) => {
           let fileId: string | undefined;
-          if (idx < 60) {
+          if (resume) {
+            if (idx === resumeIndex) fileId = resume.record.fileId;
+          } else if (idx < 60) {
             try {
               fileId = await computeFileFingerprint(item.file);
             } catch {
@@ -1536,7 +1566,7 @@ export default function App() {
       );
 
       // Conservative matching if reconnecting/reimporting a recent folder
-      let startIdx = 0;
+      let startIdx = Math.max(0, resumeIndex);
       let matchNote: string | null = null;
       if (reconnectTarget) {
         let matchedCount = 0;
@@ -1577,8 +1607,16 @@ export default function App() {
       }
 
       const label = inferFolderLabel(entries, explicitLabel || reconnectTarget?.label);
+      // Repeated recovery should not fill Recent Folders with copies. Only reuse
+      // an input folder with the same paths, sizes and a verified episode.
+      const previousFolder = resume && enriched.length <= 120
+        ? recentFolders.find(folder =>
+            folder.sourceKind === 'input' && folder.label === label && folder.fileCount === enriched.length &&
+            folder.files[resumeIndex]?.fileId === resume.record.fileId &&
+            enriched.every((ep, i) => ep.relativePath === folder.files[i]?.relativePath && ep.fileSize === folder.files[i]?.fileSize))
+        : undefined;
       const folderId =
-        reconnectTarget?.id || `folder:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
+        reconnectTarget?.id || previousFolder?.id || `folder:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
 
       let savedHandle = false;
       if (dirHandle) {
@@ -1616,6 +1654,13 @@ export default function App() {
       setCurrentEpisodeIndex(startIdx);
       pendingReconnectFolderRef.current = null;
 
+      if (resume) {
+        pendingContinueSeekRef.current = {
+          positionSec: resume.record.completed ? 0 : resume.record.positionSec,
+          fileId: resume.record.fileId,
+          safeMode: resume.safeMode,
+        };
+      }
       await handleOpenFile(enriched[startIdx].file, {
         keepQueue: true,
         episodeIndex: startIdx,
@@ -1634,7 +1679,7 @@ export default function App() {
         announce(msg);
       }
     },
-    [handleOpenFile, flashPipNote, announce]
+    [handleOpenFile, flashPipNote, announce, recentFolders]
   );
 
   const handleRemoveFromTempPlaylist = useCallback(
@@ -1734,6 +1779,39 @@ export default function App() {
     [episodeQueue, activeFolderId, handleOpenFile]
   );
 
+  const handleReimport = async (
+    files: File[], record: ResumeRecord, folder: boolean, signal: AbortSignal
+  ) => {
+    const local = !record.sourceKind || record.sourceKind === 'file';
+    const file = local ? await findResumeFile(files, record, signal) : files[0];
+    if (signal.aborted) return;
+    if (!file) {
+      throw new Error(folder
+        ? `Couldn't find “${record.fileName}” here. Choose its season folder or a parent folder. Your progress is saved.`
+        : 'This file does not match the saved episode. Try its folder instead.');
+    }
+    if (!isPlayableVideoFilename(file.name) && !file.type.startsWith('video/') && !/\.torrent$/i.test(file.name)) {
+      throw new Error('Choose a video file.');
+    }
+    const safeMode = reloadTarget?.fileId === record.fileId;
+    setReloadTarget(null);
+    setContinueCarouselOpen(false);
+    pendingReconnectFolderRef.current = null;
+    if (folder) {
+      const entries = files.map(f => ({ file: f, relativePath: f.webkitRelativePath || f.name }));
+      await ingestEpisodeEntries(entries, 'input', undefined, undefined, null, [], { file, record, safeMode });
+    } else if (/\.torrent$/i.test(file.name)) {
+      await handleOpenTorrentFile(file);
+    } else {
+      pendingContinueSeekRef.current = {
+        fileId: local ? record.fileId : undefined,
+        positionSec: record.completed ? 0 : record.positionSec,
+        safeMode,
+      };
+      await handleOpenFile(file);
+    }
+  };
+
   const handleOpenFolderClick = useCallback(async () => {
     setHomeFolderNotice(null);
     if (supportsDirectoryPicker()) {
@@ -1817,8 +1895,11 @@ export default function App() {
 
   // Recently Watched handlers (last 5 videos from local resume store)
   const recentlyWatched = useMemo(
-    () => selectRecentlyWatched(fileStore.resume, 5),
-    [fileStore.resume]
+    () => reloadTarget
+      ? [...selectRecentlyWatched({ [reloadTarget.fileId]: reloadTarget }),
+          ...selectRecentlyWatched(fileStore.resume, 5).filter(item => item.record.fileId !== reloadTarget.fileId)].slice(0, 5)
+      : selectRecentlyWatched(fileStore.resume, 5),
+    [fileStore.resume, reloadTarget]
   );
 
   // FileIds ready for instant 1-click resume (loaded in active queue, mini-player, or saved IndexedDB file handle)
@@ -1851,7 +1932,7 @@ export default function App() {
       try {
         const file = await handle.getFile();
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         await handleOpenFile(file, { fileHandle: handle });
         return true;
@@ -1876,12 +1957,11 @@ export default function App() {
       }
       const queueIdx = episodeQueue.findIndex(
         (ep) =>
-          (ep.fileId && ep.fileId === record.fileId) ||
-          (ep.fileName === record.fileName && ep.fileSize === record.fileSize)
+          ep.fileId === record.fileId
       );
       if (queueIdx >= 0) {
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         handleSelectEpisode(queueIdx);
         return;
@@ -1907,12 +1987,11 @@ export default function App() {
       // 2. If this file is already loaded in the current episode queue, play it right away at saved spot
       const queueIdx = episodeQueue.findIndex(
         (ep) =>
-          (ep.fileId && ep.fileId === record.fileId) ||
-          (ep.fileName === record.fileName && ep.fileSize === record.fileSize)
+          ep.fileId === record.fileId
       );
       if (queueIdx >= 0) {
         if (record.positionSec > 0.5 && !record.completed) {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
+          pendingContinueSeekRef.current = { positionSec: record.positionSec, fileId: record.fileId };
         }
         handleSelectEpisode(queueIdx);
         return;
@@ -1979,7 +2058,7 @@ export default function App() {
       }
 
       const curPrefs = prefsRef.current;
-      thumbnailSampler.attachUrl(url);
+      thumbnailSampler.attachUrl(appleMobile ? null : url);
       await controllerRef.current?.openUrl(url, {
         displayName: options?.displayName,
         fileId: options?.fileId,
@@ -3182,9 +3261,63 @@ export default function App() {
   }, [announce]);
 
   const refreshBusy = useRef(false);
+  const [refreshBackup, setRefreshBackup] = useState<ResumeRecord | null>(null);
+  const localCheckpoint = (): ResumeRecord | null => {
+    const snap = controllerRef.current?.getSnapshot();
+    if (!snap?.fileId || snap.sourceKind !== 'file' || !snap.fileName) return null;
+    const backup = refreshBackup?.fileId === snap.fileId ? refreshBackup : null;
+    if (backup && (refreshBusy.current || snap.status === 'error' || !snap.duration)) return backup;
+    if (!snap.duration || !Number.isFinite(snap.duration)) return null;
+    return {
+      fileId: snap.fileId,
+      fileName: snap.fileName,
+      fileSize: snap.fileSize,
+      sourceKind: 'file',
+      positionSec: Math.max(0, Math.min(snap.duration, snap.currentTime)),
+      durationSec: snap.duration,
+      updatedAt: Date.now(),
+    };
+  };
+
+  const reloadPicture = () => {
+    const record = localCheckpoint();
+    if (!record) return;
+    record.updatedAt = Date.now();
+    if (!rememberReload(record)) {
+      setActiveMenu(null);
+      flashPipNote('Browser storage unavailable. Playback was kept open.');
+      return;
+    }
+    // Write synchronously. A React persistence effect may not run before navigation.
+    const store = fileStoreRef.current;
+    savePerFileStore({ ...store, resume: { ...store.resume, [record.fileId]: record } });
+    const current = prefsRef.current;
+    savePreferences({
+      ...current,
+      video: { ...current.video, anime4kMode: 'off' },
+      audio: { ...current.audio, showAudioVisualizer: false },
+    });
+    window.location.reload();
+  };
+  const canReloadPicture = session?.sourceKind === 'file' && session.fileId && session.duration > 0;
+  const [recoveryHint, setRecoveryHint] = useState(false);
+  useEffect(() => {
+    setRecoveryHint(false);
+    setRefreshBackup(null);
+  }, [session?.fileId]);
+  useEffect(() => {
+    if (!recoveryHint || !refreshBackup) return;
+    const timer = window.setTimeout(() => setRecoveryHint(false), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [recoveryHint, refreshBackup]);
+
+
   const handleRefreshPicture = async () => {
     const ctrl = controllerRef.current;
     if (!ctrl || refreshBusy.current) return;
+    const checkpoint = localCheckpoint();
+    setRefreshBackup(checkpoint);
+    setRecoveryHint(Boolean(checkpoint));
     refreshBusy.current = true;
     setActiveMenu(null);
     setLensActive(false);
@@ -3197,11 +3330,20 @@ export default function App() {
       video: { ...p.video, anime4kMode: 'off' },
       audio: { ...p.audio, showAudioVisualizer: false },
     }));
-    flashPipNote('Refreshing picture…');
+    thumbnailSampler.attachFile(null);
+    flashPipNote('Rebuilding playback…');
     try {
       const result = await ctrl.refreshPlayback();
-      if (result === 'cancelled') return;
-      flashPipNote(result === 'blocked' ? 'Picture refreshed. Tap Play to resume.' : 'Picture refreshed · Original');
+      if (result === 'cancelled') {
+        setRecoveryHint(false);
+        setPipNote(null);
+        return;
+      }
+      if (!checkpoint || result === 'blocked') {
+        flashPipNote(result === 'blocked' ? 'Tap Play to resume.' : 'Playback restarted · Original');
+      } else {
+        setPipNote(null);
+      }
     } catch {
       flashPipNote('Could not refresh the picture. Reopen the video to resume.');
     } finally {
@@ -4450,11 +4592,18 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         data-testid="media-file-input"
-        accept=".mkv,.mp4,.m4v,.webm,.mov,.avi,.ts,.m2ts,.ogm,video/*"
+        accept={appleMobile ? undefined : '.mkv,.mp4,.m4v,.webm,.mov,.avi,.ts,.m2ts,.ogm,video/*'}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleOpenFile(f);
+          if (f && (isPlayableVideoFilename(f.name) || f.type.startsWith('video/'))) {
+            pendingContinueSeekRef.current = null;
+            handleOpenFile(f);
+          } else if (f) {
+            const message = 'Choose a video file such as MKV, MP4 or WebM.';
+            setHomeFolderNotice(message);
+            flashPipNote(message);
+          }
           e.target.value = '';
         }}
       />
@@ -4492,7 +4641,7 @@ export default function App() {
         type="file"
         data-testid="media-multi-file-input"
         multiple
-        accept=".mkv,.mp4,.m4v,.webm,.mov,.avi,.ts,.m2ts,.ogm,.ass,.ssa,.srt,.vtt,video/*"
+        accept={appleMobile ? undefined : '.mkv,.mp4,.m4v,.webm,.mov,.avi,.ts,.m2ts,.ogm,.ass,.ssa,.srt,.vtt,video/*'}
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -4760,6 +4909,7 @@ export default function App() {
           >
             {/* Scaled & rotated framing stage (video + Anime4K + libass captions transform coherently) */}
             <div
+              key={surfaceKey}
               data-testid="video-framing-stage"
               data-fit-mode={prefs.video.fitMode}
               data-zoom-scale={appliedZoomScale.toFixed(2)}
@@ -5327,6 +5477,16 @@ export default function App() {
             </div>
           )}
 
+          {recoveryHint && refreshBackup && refreshBackup.fileId === session?.fileId && !activeMenu && !isMiniPlayer && (
+            <div data-no-gesture="true" className="absolute top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-slate-950/95 border border-sky-400/30 px-3 rounded-xl shadow-lg whitespace-nowrap text-xs">
+              <span className="text-slate-300">Still black?</span>
+              <button type="button" className="min-h-11 text-sky-300 font-semibold" onClick={reloadPicture}>
+                Reload &amp; reimport
+              </button>
+              <button type="button" aria-label="Dismiss recovery" className="min-w-9 min-h-11 text-lg" onClick={() => setRecoveryHint(false)}>×</button>
+            </div>
+          )}
+
           {/* PiP / Folder subtle status notice */}
           {!isMiniPlayer && pipNote && (
             <div
@@ -5397,6 +5557,11 @@ export default function App() {
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                  {refreshBackup && refreshBackup.fileId === session.fileId && (
+                    <button type="button" className="min-h-11 px-3 rounded-xl bg-sky-400/15 text-sky-200 text-sm" onClick={reloadPicture}>
+                      Reload &amp; reimport
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={triggerFilePicker}
@@ -5943,6 +6108,7 @@ export default function App() {
               return next;
             });
           }}
+          onReloadPicture={canReloadPicture ? reloadPicture : undefined}
           onRefreshPicture={session && !['idle', 'opening', 'error'].includes(session.status) ? handleRefreshPicture : undefined}
           onResetVisuals={handleResetVisuals}
           onUpdateVideoPref={(updater) =>
@@ -5976,6 +6142,7 @@ export default function App() {
         widthClass="md:w-[380px]"
       >
         <MoreToolsMenu
+          onReloadPicture={canReloadPicture ? reloadPicture : undefined}
           onRefreshPicture={handleRefreshPicture}
           isDisabled={!session || session.status === 'idle' || session.status === 'opening' || session.status === 'error'}
           chaptersCount={normalizedChapters.length}
@@ -6282,22 +6449,10 @@ export default function App() {
         items={recentlyWatched}
         initialFileId={continueCarouselInitialId}
         readyFileIds={readyContinueFileIds}
-        onClose={() => setContinueCarouselOpen(false)}
+        onClose={() => { setContinueCarouselOpen(false); setReloadTarget(null); }}
         onJumpInstant={handleJumpInstantContinueItem}
-        onSelectLocalFile={(record) => {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
-          setContinueCarouselOpen(false);
-          triggerFilePicker();
-        }}
-        onDropLocalFile={(file, record) => {
-          pendingContinueSeekRef.current = { positionSec: record.positionSec };
-          setContinueCarouselOpen(false);
-          if (file.name.toLowerCase().endsWith('.torrent')) {
-            handleOpenTorrentFile(file);
-          } else {
-            handleOpenFile(file);
-          }
-        }}
+        recoveryId={reloadTarget?.fileId}
+        onReimport={handleReimport}
         onResumeUrl={(url, record) => {
           handleOpenUrlStream(url, {
             displayName: record.fileName,

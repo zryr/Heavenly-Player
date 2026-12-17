@@ -32,8 +32,8 @@ interface ContinueWatchingModalProps {
   readyFileIds?: ReadonlySet<string>;
   onClose: () => void;
   onJumpInstant: (item: RecentlyWatchedItem) => void;
-  onSelectLocalFile: (record: ResumeRecord) => void;
-  onDropLocalFile: (file: File, record: ResumeRecord) => void;
+  recoveryId?: string;
+  onReimport: (files: File[], record: ResumeRecord, folder: boolean, signal: AbortSignal) => Promise<void>;
   onResumeUrl: (url: string, record: ResumeRecord) => void;
   onSubmitCustomLink: (rawLink: string, record: ResumeRecord) => string | null;
   onRemove: (fileId: string) => void;
@@ -52,8 +52,8 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
   readyFileIds,
   onClose,
   onJumpInstant,
-  onSelectLocalFile,
-  onDropLocalFile,
+  recoveryId,
+  onReimport,
   onResumeUrl,
   onSubmitCustomLink,
   onRemove,
@@ -65,6 +65,11 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
   const [linkError, setLinkError] = useState<string | null>(null);
   const [isDropActive, setIsDropActive] = useState(false);
   const [showCustomLink, setShowCustomLink] = useState(false);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const folderPicker = useRef<HTMLInputElement>(null);
+  const selection = useRef<AbortController | null>(null);
+  const [matching, setMatching] = useState(false);
+  const [pickError, setPickError] = useState('');
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -93,6 +98,28 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
   }, [open, carouselItems.length, activeIndex, onClose]);
 
   const activeItem = open && carouselItems.length > 0 ? carouselItems[activeIndex] ?? carouselItems[0] : null;
+
+  useEffect(() => {
+    setMatching(false);
+    setPickError('');
+    return () => selection.current?.abort();
+  }, [open, activeItem?.record.fileId]);
+
+  const chooseFiles = async (files: File[], record: ResumeRecord, folder = false) => {
+    if (!files.length) return;
+    selection.current?.abort();
+    const request = new AbortController();
+    selection.current = request;
+    setMatching(true);
+    setPickError('');
+    try {
+      await onReimport(files, record, folder, request.signal);
+    } catch (error) {
+      if (!request.signal.aborted) setPickError(error instanceof Error ? error.message : 'Could not open this selection.');
+    } finally {
+      if (!request.signal.aborted) setMatching(false);
+    }
+  };
 
   // Sync link input with currently selected carousel item
   useEffect(() => {
@@ -188,7 +215,9 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
 
   const renderModalContent = (current: RecentlyWatchedItem) => {
     const { record, title, subtitle, progressPct } = current;
-    const isInstantReady = Boolean(readyFileIds?.has(record.fileId));
+    const isRecovery = recoveryId === record.fileId;
+    const local = !record.sourceKind || record.sourceKind === 'file';
+    const isInstantReady = !isRecovery && Boolean(readyFileIds?.has(record.fileId));
     const isSavedStreamUrl = record.sourceKind === 'url' && Boolean(record.sourceUrl);
     const canSingleClickPlay = isInstantReady || isSavedStreamUrl;
     const savedSpotLabel = record.completed ? '0:00' : formatTime(record.positionSec);
@@ -200,7 +229,7 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
 
     const handlePrimaryJump = (targetItem: RecentlyWatchedItem) => {
       const rec = targetItem.record;
-      if (readyFileIds?.has(rec.fileId)) {
+      if (recoveryId !== rec.fileId && readyFileIds?.has(rec.fileId)) {
         onJumpInstant(targetItem);
         return;
       }
@@ -216,7 +245,8 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
         }
         return;
       }
-      onSelectLocalFile(rec);
+      if (rec.fileId !== record.fileId) setActiveIndex(carouselItems.indexOf(targetItem));
+      filePicker.current?.click();
     };
 
     const handleStep = (delta: 1 | -1) => {
@@ -293,10 +323,10 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
             setIsDropActive(false);
             const f = e.dataTransfer?.files?.[0];
             if (f) {
-              onDropLocalFile(f, record);
+              void chooseFiles([f], record);
             }
           }}
-          className={`w-full max-w-2xl rounded-2xl bg-[#0F172A] border overflow-hidden shadow-[0_28px_80px_rgba(3,7,18,0.88)] outline-none focus-visible:!outline-none transition-colors ${
+          className={`w-full max-w-2xl max-h-[94dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0F172A] border shadow-[0_28px_80px_rgba(3,7,18,0.88)] outline-none focus-visible:!outline-none transition-colors ${
             isDropActive ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/35' : 'border-[rgba(186,230,253,0.16)]'
           }`}
         >
@@ -564,6 +594,44 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
 
         {/* Active Video Action Body */}
         <div className="p-4 sm:p-5 space-y-3.5">
+          {/* Separate inputs keep cancelled picks from carrying a timestamp into the next file. */}
+          <input
+            type="file" hidden ref={filePicker} data-testid="continue-file-input"
+            onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void chooseFiles(files, record);
+            }}
+          />
+          {local && (
+            <>
+              <input
+                type="file" hidden multiple ref={folderPicker} data-testid="continue-folder-input"
+                {...{ webkitdirectory: '' }}
+                onChange={event => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  void chooseFiles(files, record, true);
+                }}
+              />
+              <button
+                type="button"
+                data-testid="continue-modal-pick-folder-btn"
+                disabled={matching}
+                className="w-full min-h-[52px] flex items-center gap-3 rounded-xl bg-sky-400/10 hover:bg-sky-400/20 border border-sky-400/30 px-4 py-2.5 text-left text-sky-100 disabled:opacity-60"
+                onClick={() => folderPicker.current?.click()}
+              >
+                <FolderOpen className="w-5 h-5 shrink-0 text-sky-400" />
+                <span>
+                  <span className="block text-sm font-semibold">{matching ? 'Finding episode…' : 'Reimport folder'}</span>
+                  <span className="block text-xs text-slate-300 mt-0.5">
+                    {isRecovery ? 'Player reloaded. ' : ''}Choose the season folder to resume at {savedSpotLabel} with the episode list and subtitles.
+                  </span>
+                </span>
+              </button>
+            </>
+          )}
+          {pickError && <p role="alert" data-testid="continue-pick-error" className="text-sm text-amber-200">{pickError}</p>}
           {/* Primary single-click Jump Back In CTA */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             {canSingleClickPlay ? (
@@ -582,7 +650,7 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
                 <button
                   type="button"
                   data-testid="continue-modal-pick-file-btn"
-                  onClick={() => onSelectLocalFile(record)}
+                  onClick={() => filePicker.current?.click()}
                   className="min-h-[44px] px-4 rounded-xl bg-[#1E293B] hover:bg-[#283548] border border-[rgba(186,230,253,0.14)] text-xs font-medium text-[#E2E8F0] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <FolderOpen className="w-4 h-4 text-[#38BDF8]" />
@@ -618,7 +686,7 @@ export const ContinueWatchingModal: React.FC<ContinueWatchingModalProps> = ({
               <Upload className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
               {canSingleClickPlay
                 ? 'Ready for instant 1-click playback — or drop a local replacement file here.'
-                : 'Drop the local file directly onto this window, or select it above to resume at your saved spot.'}
+                : local ? 'On iPad, choose the folder in Files if the MKV is grayed out.' : 'Choose a file or enter a link.'}
             </span>
             <button
               type="button"
