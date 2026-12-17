@@ -288,7 +288,7 @@ export const AnimeTrackerPanel: React.FC<AnimeTrackerPanelProps> = ({
             />
             <button
               type="button"
-              disabled={!providers.anilist.clientId?.trim() || isProxied}
+              disabled={!/^\d+$/.test(providers.anilist.clientId?.trim() ?? '') || isProxied}
               onClick={handleStartAniListOAuth}
               className="min-h-[34px] px-3 rounded-md bg-[#38BDF8]/18 hover:bg-[#38BDF8]/28 disabled:opacity-40 text-[#BAE6FD] font-medium inline-flex items-center gap-1.5"
             >

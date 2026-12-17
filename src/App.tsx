@@ -729,11 +729,9 @@ export default function App() {
 
   // Lens activation is temporary. Widget visibility is a separate saved preference.
   useEffect(() => {
-    if (!prefs.video.magnifierEnabled || !session?.fileId) {
-      setLensActive(false);
-      setMagnifierPos(null);
-    }
-  }, [prefs.video.magnifierEnabled, session?.fileId]);
+    setLensActive(false);
+    setMagnifierPos(null);
+  }, [session?.fileId]);
 
   const [authNotice, setAuthNotice] = useState('');
   useEffect(() => {
@@ -1172,7 +1170,7 @@ export default function App() {
   useEffect(() => {
     const ctrl = controllerRef.current;
     ctrl?.setSpeechBoost(prefs.audio.speechBoost);
-    if (ctrl && session?.fileId) ctrl.setAudioDynamics(prefs.audio.volumeBoostPct, prefs.audio.loudnessMode);
+    if (ctrl && session?.fileId && ctrl.getSnapshot().status !== 'opening') ctrl.setAudioDynamics(prefs.audio.volumeBoostPct, prefs.audio.loudnessMode);
   }, [prefs.audio.speechBoost, prefs.audio.volumeBoostPct, prefs.audio.loudnessMode, session?.fileId]);
 
   // Keep DOM refs attached whenever layout renders the media stage
@@ -5070,7 +5068,7 @@ export default function App() {
           {/* Accurate Magnifier Lens (strictly z-15: above video & subtitles, below z-20/z-25 player chrome) */}
           {!isIdle && !isMiniPlayer && !isLocked && !activeMenu && session && (
             <MagnifierLens
-              showWidget={prefs.video.magnifierEnabled}
+              showWidget={prefs.video.magnifierWidgetVisible}
               enabled={lensActive}
               onToggle={() => toggleLens()}
               strength={prefs.video.magnifierStrength}
@@ -5976,7 +5974,7 @@ export default function App() {
           hasNextEpisode={
             currentEpisodeIndex >= 0 && currentEpisodeIndex < episodeQueue.length - 1
           }
-          animeTrackerVisible={anyTrackerEnabled}
+          animeTrackerVisible={true}
           animeMatchSummary={
             currentTrackingRecord
               ? `${currentTrackingRecord.match.title}${

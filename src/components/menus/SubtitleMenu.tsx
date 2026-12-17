@@ -153,7 +153,7 @@ export const SubtitleMenu: React.FC<SubtitleMenuProps> = ({
           ? `libass WASM · ${embeddedFonts.length} embedded font${embeddedFonts.length === 1 ? '' : 's'}`
           : 'libass WASM · default font fallback';
       case 'basic-text':
-        return 'Basic text overlay (libass off)';
+        return libassEnabled ? 'Basic text overlay · waiting for styled rendering' : 'Basic text overlay (libass off)';
       case 'image':
         return 'Image-based track (no text transcript)';
       case 'unavailable':

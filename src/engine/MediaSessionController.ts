@@ -416,6 +416,7 @@ export class MediaSessionController {
     const track = this.subtitleTracks.find((t) => t.id === this.activeSubtitleTrackId);
     if (!track) return 'off';
     if (track.isImageBased) return 'image';
+    if (this.libassEnabled && this.jassub.getStatus() === 'unavailable') return 'unavailable';
     if (this.libassEnabled && this.jassub.getStatus() === 'libass-wasm') {
       return 'libass-wasm';
     }
@@ -2145,9 +2146,10 @@ export class MediaSessionController {
           ? rawContent
           : cuesToAssScript(cues, track.label);
 
-      this.originalAss = assScript;
+      const preserveTrack = track.role === 'signs' || track.role === 'forced';
+      this.originalAss = preserveTrack ? null : assScript;
       await this.jassub.loadScript(
-        styleAssDialogue(assScript, this.subtitleAppearance),
+        preserveTrack ? assScript : styleAssDialogue(assScript, this.subtitleAppearance),
         this.embeddedFonts,
         this.videoWidth || 1280,
         this.videoHeight || 720

@@ -123,8 +123,8 @@ export class JassubSubtitleEngine {
     } catch (err) {
       if (seq !== this.initSeq) return false;
       this.lastError = err instanceof Error ? err.message : 'Failed to initialize libass WebAssembly';
-      this.status = 'unavailable';
       await this.disposeInstance();
+      if (seq === this.initSeq) this.status = 'unavailable';
       return false;
     }
   }

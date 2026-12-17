@@ -278,7 +278,7 @@ export function styleAssDialogue(script: string, appearance: SubtitleAppearanceS
     const style = styles.get(name);
     const textIndex = fields.length - 1;
     const text = values.slice(textIndex).join(',');
-    if (!style || /sign|title|on.?screen|typeset|song|kara|lyric|credit|logo|caption|insert|effect|(?:^|\W)(?:op|ed|fx|ts)(?:$|\W)/i.test(name + ' ' + get('name'))) return line;
+    if (!style || /sign|\btitle|on.?screen|typeset|song|kara|lyric|credit|logo|insert|effect|(?:^|\W)(?:op|ed|fx|ts)(?:$|\W)/i.test(name + ' ' + get('name'))) return line;
     // Leave positioned, animated, drawn, karaoke and re-aligned typesetting alone.
     if (/\{[^}]*\\(?:pos|move|org|i?clip|an?\d|p\d|[kf]?[kK]|t\(|fr[xyz]?[-\d]|r)/i.test(text)) return line;
     if (position !== 'standard') {

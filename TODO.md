@@ -12,3 +12,11 @@ Items listed here are genuinely unverified or browser/hardware-dependent in the 
 ## 2. Browser API Platform Limitations
 - **Battery Status API on Safari / iPadOS**: `navigator.getBattery()` is supported in Chromium-based browsers and verified there, but is not exposed by WebKit/Safari on macOS or iPadOS. The top-right Battery Overlay intentionally stays hidden when `navigator.getBattery` is unavailable rather than displaying placeholder data.
 - **MoviPlayer 5× Playback Rate**: The underlying MoviPlayer WASM audio/clock engine caps playback speed at `4×` (enforced honestly in `src/lib/playbackRateLogic.ts` and surfaced in the UI); `5×` is available on native `<video>` playback.
+
+## 3. Playback follow-up for physical devices
+
+- [ ] On iPad 9 Safari and a low-end Chromebook, play the same 24 fps 720p and 1080p clips for ten minutes with Off, Lite, A and C. Compare FPS, dropped frames, heat and battery use. Check native video and MoviPlayer separately. If a frame counter stalls, inspect the media-clock fallback in `src/engine/anime4kPipeline.ts` before changing quality limits.
+- [ ] Test OS PiP on Safari and Chrome with native MP4 and MKV canvas playback. Close from the OS window, switch files, retry after denial, and background the tab. Confirm one audio stream, no leftover mirror tracks and no frozen picture. Check the in-page mini-player where native PiP is blocked. Styled subtitles and filters remain in the player tab.
+- [ ] Try a real mixed ASS track with attached fonts, dialogue, karaoke and signs. Check Low, Raised and 75–160% size while paused, playing and seeking. Confirm no movement in signs. Ambiguous signs authored like ordinary dialogue cannot be identified reliably. Consider a per-style opt-out for those files.
+- [ ] Listen to speech, silence and loud action across both engines. Check Leveler pumping and clipping with extra boost. Measure perceived volume before changing gain limits. Codec-native E-AC3 metadata processing is outside the current Web Audio path.
+- [ ] Verify both OAuth flows with owner-controlled test accounts and a configured MAL connector. Check matching IDs, Watching, Watched, retry, disconnect and expired credentials. Do not log codes or tokens. Real account writes require explicit permission.
