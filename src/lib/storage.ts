@@ -36,16 +36,6 @@ const FILES_KEY = 'hp_files_v1';
 const PROVIDERS_KEY = 'hp_providers_v1';
 const RECENT_FOLDERS_KEY = 'hp_recent_folders_v1';
 
-export const COLOR_PRESETS: Record<
-  'neutral' | 'warm-cinema' | 'crisp-anime' | 'night-soft',
-  Omit<VideoColorSettings, 'preset'>
-> = {
-  neutral: { ...NEUTRAL_COLOR_VALUES },
-  'warm-cinema': { brightness: 0.98, contrast: 1.08, saturation: 1.04, gamma: 0.96, warmth: 10, hue: 0 },
-  'crisp-anime': { brightness: 1.02, contrast: 1.1, saturation: 1.16, gamma: 1.05, warmth: -2, hue: 0 },
-  'night-soft': { brightness: 0.88, contrast: 0.96, saturation: 0.92, gamma: 0.92, warmth: 14, hue: 0 },
-};
-
 export const VALID_SHADER_MODES = new Set<Anime4KMode>(['off', 'lite', 'A', 'B', 'C', 'A+A', 'B+B', 'C+A']);
 export const VALID_SHADER_QUALITIES = new Set<Anime4KQuality>(['mid', 'high']);
 
@@ -97,7 +87,7 @@ export function createDefaultPreferences(): PersistentPreferences {
       loudnessMode: 'off',
       speechBoost: 'off',
       eq: createDefaultEqSettings(),
-      visualizerEnabled: true,
+      showAudioVisualizer: false,
     },
     subtitles: {
       enabled: true,
@@ -119,7 +109,7 @@ export function createDefaultPreferences(): PersistentPreferences {
       anime4kQuality: 'mid',
       customPresets: [],
       fpsOverlay: false,
-      magnifierWidgetVisible: true,
+      showMagnifierWidget: false,
       magnifierStrength: 2.2,
       magnifierDiameter: 168,
       magnifierShowBorder: true,
@@ -239,6 +229,7 @@ export function loadPreferences(): PersistentPreferences {
     audio: {
       ...defaults.audio,
       ...savedAudio,
+      showAudioVisualizer: savedAudio.showAudioVisualizer === true,
       volumeBoostPct: clampVolumeBoostPct(
         savedAudio.volumeBoostPct ?? defaults.audio.volumeBoostPct
       ),
@@ -259,9 +250,10 @@ export function loadPreferences(): PersistentPreferences {
     video: {
       ...defaults.video,
       ...savedVideo,
-      magnifierWidgetVisible: savedVideo.magnifierWidgetVisible !== false,
+      showMagnifierWidget: savedVideo.showMagnifierWidget === true,
       // Old versions defaulted touch dragging off because the settings switch activated the lens.
-      magnifierTouchMode: savedVideo.magnifierWidgetVisible === undefined || savedVideo.magnifierTouchMode !== false,
+      magnifierTouchMode: (!('magnifierWidgetVisible' in savedVideo) && savedVideo.showMagnifierWidget === undefined) ||
+        savedVideo.magnifierTouchMode !== false,
       anime4kQuality: normalizedShaderQuality,
       episodesViewMode: normalizeEpisodesViewMode(savedVideo.episodesViewMode),
       customPresets: normalizeCustomPresets(savedVideo.customPresets),

@@ -109,9 +109,9 @@ export type BuiltInColorPresetId =
 
 export interface VideoColorSettings {
   preset: BuiltInColorPresetId | string; // Built-in id, 'custom', or custom preset id (`custom:...`)
-  brightness: number; // 0.5 to 1.5, default 1
-  contrast: number; // 0.5 to 1.5, default 1
-  saturation: number; // 0 to 2, default 1
+  brightness: number; // 0.25 to 2, default 1
+  contrast: number; // 0 to 2, default 1
+  saturation: number; // 0 to 3, default 1
   gamma: number; // 0.5 to 2.0, neutral 1.00 (nonlinear midtone lift/deepen)
   warmth: number; // -30 to +30, default 0
   hue: number; // -180 to +180 degrees, default 0
@@ -259,7 +259,7 @@ export interface AudioPreference {
   loudnessMode: AudioLoudnessMode;
   speechBoost: SpeechBoost;
   eq: AudioEqSettings;
-  visualizerEnabled: boolean;
+  showAudioVisualizer: boolean;
 }
 
 export type EpisodesViewMode = 'list' | 'grid';
@@ -273,7 +273,7 @@ export interface VideoPreference {
   anime4kQuality: Anime4KQuality;
   customPresets: CustomVisualPreset[];
   fpsOverlay: boolean;
-  magnifierWidgetVisible: boolean;
+  showMagnifierWidget: boolean;
   magnifierStrength: number; // 1.5 to 4.0
   magnifierDiameter: number; // 110 to 280 px
   magnifierShowBorder: boolean;

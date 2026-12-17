@@ -170,6 +170,9 @@ export class MediaSessionController {
   private sessionId = 0;
   private activeAbort: AbortController | null = null;
   private currentFile: File | null = null;
+  // The resolved stream can differ from the original magnet/link. Never persist it.
+  private playbackUrl: string | null = null;
+  private refreshSessionId: number | null = null;
   private currentDisplayName = '';
   private currentSourceKind: 'file' | 'url' | 'magnet' = 'file';
   private currentSourceUrl: string | null = null;
@@ -251,6 +254,7 @@ export class MediaSessionController {
   constructor(callbacks: MediaSessionCallbacks) {
     this.callbacks = callbacks;
     this.anime4k = new Anime4KWebGl2Processor((update) => {
+      if (update.status === 'active') this.anime4kMode = update.mode;
       this.diagnostics = {
         ...this.diagnostics,
         anime4kStatus: update.status,
@@ -443,6 +447,7 @@ export class MediaSessionController {
     this.currentDisplayName = '';
     this.currentSourceKind = 'file';
     this.currentSourceUrl = null;
+    this.playbackUrl = null;
     this.fileId = null;
     this.errorMessage = null;
     this.emitSnapshot();
@@ -489,6 +494,7 @@ export class MediaSessionController {
     this.currentDisplayName = file.name;
     this.currentSourceKind = 'file';
     this.currentSourceUrl = null;
+    this.playbackUrl = null;
     this.status = 'opening';
     this.mediaReadyState = 0;
     this.mediaNetworkState = 2;
@@ -598,6 +604,7 @@ export class MediaSessionController {
     this.currentDisplayName = displayName;
     this.currentSourceKind = options?.sourceKind ?? 'url';
     this.currentSourceUrl = options?.sourceUrl ?? url;
+    this.playbackUrl = url;
     this.fileId = options?.fileId ?? `url:${url}`;
     this.status = 'opening';
     this.mediaReadyState = 0;
@@ -657,6 +664,60 @@ export class MediaSessionController {
         context: `Stream URL: ${displayName} (${this.engine})`,
       });
       this.emitSnapshot();
+    }
+  }
+
+  /** Restart the decoder without re-importing a file or replaying new-media prompts. */
+  async refreshPlayback(): Promise<'cancelled' | 'paused' | 'playing' | 'blocked'> {
+    const file = this.currentFile;
+    const url = this.playbackUrl;
+    if ((!file && !url) || this.status === 'opening' || this.refreshSessionId === this.sessionId) {
+      return 'cancelled';
+    }
+    const position = this.currentTime;
+    const resume = this.status === 'playing' || this.status === 'buffering';
+    const audioId = this.audioTracks.find(track => track.active)?.id;
+    const audioDelay = this.audioDelayMs;
+    const subtitleId = this.activeSubtitleTrackId;
+    const subtitleDelay = this.subtitleDelayMs;
+    const external = this.subtitleTracks.filter(track => track.source === 'external');
+    this.flushProgress();
+
+    // openFile/openUrl increment synchronously. A new file selection supersedes this recovery.
+    const seq = this.sessionId + 1;
+    this.refreshSessionId = seq;
+    try {
+      if (file) {
+        await this.openFile(file, { forceMovi: this.engine === 'movi' });
+      } else if (url) {
+        await this.openUrl(url, {
+          displayName: this.currentDisplayName,
+          fileId: this.fileId ?? undefined,
+          sourceKind: this.currentSourceKind === 'magnet' ? 'magnet' : 'url',
+          sourceUrl: this.currentSourceUrl ?? undefined,
+        });
+      }
+      if (seq !== this.sessionId) return 'cancelled';
+      if (this.status === 'error') throw new Error(this.errorMessage ?? 'Could not reopen media');
+      this.subtitleTracks.push(...external);
+      if (audioId != null && this.audioTracks.some(track => track.id === audioId && !track.active)) {
+        await this.selectAudioTrack(audioId);
+      }
+      if (seq !== this.sessionId) return 'cancelled';
+      if (audioDelay) this.setAudioDelayMs(audioDelay);
+      if (position > 0 && Number.isFinite(position)) await this.seek(position);
+      if (seq !== this.sessionId) return 'cancelled';
+      if (subtitleId && this.subtitleTracks.some(track => track.id === subtitleId)) {
+        await this.selectSubtitleTrack(subtitleId, subtitleDelay);
+      }
+      if (seq !== this.sessionId) return 'cancelled';
+      if (resume) await this.play();
+      else this.pause();
+      if (seq !== this.sessionId) return 'cancelled';
+      if (!resume) return 'paused';
+      return this.recoveryPrompt === 'audio-suspended' ? 'blocked' : 'playing';
+    } finally {
+      if (this.refreshSessionId === seq) this.refreshSessionId = null;
     }
   }
 
@@ -965,7 +1026,7 @@ export class MediaSessionController {
     this.startUiTickLoop(seq);
     this.emitSnapshot();
 
-    this.callbacks.onMediaReady({
+    if (seq !== this.refreshSessionId) this.callbacks.onMediaReady({
       sessionId: seq,
       fileId: this.fileId!,
       fileName: file.name,
@@ -1209,7 +1270,7 @@ export class MediaSessionController {
     this.startUiTickLoop(seq);
     this.emitSnapshot();
 
-    this.callbacks.onMediaReady({
+    if (seq !== this.refreshSessionId) this.callbacks.onMediaReady({
       sessionId: seq,
       fileId: this.fileId!,
       fileName: displayName,
@@ -1336,7 +1397,7 @@ export class MediaSessionController {
         this.startNativeRvfc(video, seq);
         this.emitSnapshot();
 
-        this.callbacks.onMediaReady({
+        if (seq !== this.refreshSessionId) this.callbacks.onMediaReady({
           sessionId: seq,
           fileId: this.fileId!,
           fileName: displayName,
@@ -1498,7 +1559,7 @@ export class MediaSessionController {
         this.startNativeRvfc(video, seq);
         this.emitSnapshot();
 
-        this.callbacks.onMediaReady({
+        if (seq !== this.refreshSessionId) this.callbacks.onMediaReady({
           sessionId: seq,
           fileId: this.fileId!,
           fileName: file.name,
@@ -1765,6 +1826,7 @@ export class MediaSessionController {
   }
 
   private saveCurrentProgress(force: boolean): void {
+    if (this.refreshSessionId === this.sessionId) return;
     if (!this.fileId || (!this.currentFile && !this.currentSourceUrl) || this.duration <= 0) return;
     const now = Date.now();
     if (!force && now - this.lastProgressSavedAt < 3000) return;
@@ -2419,6 +2481,7 @@ export class MediaSessionController {
     this.currentDisplayName = '';
     this.currentSourceKind = 'file';
     this.currentSourceUrl = null;
+    this.playbackUrl = null;
     this.fileId = null;
     this.status = 'idle';
     this.currentTime = 0;

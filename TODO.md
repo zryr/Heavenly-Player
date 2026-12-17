@@ -3,6 +3,8 @@
 Items listed here are genuinely unverified or browser/hardware-dependent in the headless Linux Chromium build container.
 
 ## 1. Physical iPad Acceptance Check (iPad 9th Generation · iPadOS 26.6.1 · Safari)
+- [ ] Test **Refresh picture** on a physical iPad after sustained playback, rotation and backgrounding. Check native MP4, MKV with embedded and external subtitles, and a seekable stream. Confirm timestamps, paused/playing state and track offsets survive. Test memory fallback to Lite above the 96 MiB shader buffer estimate. Safari tab termination requires reopening the page.
+- [ ] Check gamma, cool/warm balance and preset preview on physical Safari with shaders off and Lite enabled.
 - **MKV + Styled ASS Subtitles**: Verify real Re:Zero MKV file playback, embedded audio track switching, and `jassub` (libass WebAssembly) styled subtitle rendering on physical iPad Safari.
 - **WebGL2 Anime4K Thermal & Frame-Rate Stability**: Validate Anime4K modes (`A`, `B`, `C`, `A+A`, `B+B`, `C+A`) at both `Mid-range` and `High-end` quality tiers on Apple A13 GPU in Safari, including sustained FPS stability and automatic fallback if frame drops occur.
 - **Touch Gestures & Two-Tap Lock**: Confirm left brightness drag, right app-volume drag, horizontal seek preview/cancel, hold-to-speed + drag-up (`2×`–`4×`/`5×`), explicit Touch Magnifier mode, and two-tap Screen Lock do not conflict with iPadOS Safari edge-swipe navigation or scrolling.

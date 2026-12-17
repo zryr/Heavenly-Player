@@ -1,3 +1,4 @@
+import { RefreshPictureButton } from '../RefreshPictureButton';
 import React from 'react';
 import {
   AlertTriangle,
@@ -39,6 +40,7 @@ interface MoreToolsMenuProps {
   onPrevEpisode: () => void;
   onNextEpisode: () => void;
   onTogglePiPOrMini: () => void;
+  onRefreshPicture: () => void;
   onOpenFile: () => void;
   onPanic: () => void;
   onClose: () => void;
@@ -64,6 +66,7 @@ export const MoreToolsMenu: React.FC<MoreToolsMenuProps> = ({
   onPrevEpisode,
   onNextEpisode,
   onTogglePiPOrMini,
+  onRefreshPicture,
   onOpenFile,
   onPanic,
   onClose,
@@ -94,6 +97,8 @@ export const MoreToolsMenu: React.FC<MoreToolsMenuProps> = ({
           Forward 10s
         </button>
       </div>
+
+      <RefreshPictureButton disabled={isDisabled} onRefresh={onRefreshPicture} />
 
       {hasEpisodeQueue && (
         <div className="grid grid-cols-2 gap-2">

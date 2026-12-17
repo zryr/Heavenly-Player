@@ -1,3 +1,5 @@
+import { RefreshPictureButton } from '../RefreshPictureButton';
+import { VideoColorTransfer } from '../VideoColorTransfer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -34,7 +36,6 @@ import {
   buildVideoColorFilterCss,
   createCustomVisualPreset,
   deleteCustomPresetList,
-  NEUTRAL_COLOR_VALUES,
   renameCustomPresetList,
   resolveCustomPresetApplication,
   updateCustomPresetList,
@@ -101,6 +102,7 @@ interface VideoMenuProps {
   getRawVideoSource: () => HTMLVideoElement | HTMLCanvasElement | null;
   onToggleCompare: () => void;
   onToggleSplitCompare?: () => void;
+  onRefreshPicture?: () => void;
   onResetVisuals: () => void;
   onUpdateVideoPref: (updater: (prev: VideoPreference) => VideoPreference) => void;
   onPlaybackRateChange: (rate: number) => void;
@@ -152,6 +154,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
   getRawVideoSource,
   onToggleCompare,
   onToggleSplitCompare,
+  onRefreshPicture,
   onResetVisuals,
   onUpdateVideoPref,
   onPlaybackRateChange,
@@ -352,6 +355,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
     field: keyof Omit<VideoColorSettings, 'preset'>,
     value: number
   ) => {
+    if (compareBypass) onToggleCompare();
     onUpdateVideoPref((prev) => ({
       ...prev,
       color: {
@@ -766,6 +770,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
       {/* ==================== SHADERS TAB ==================== */}
       {tab === 'shaders' && (
         <div className="space-y-4">
+          {onRefreshPicture && <RefreshPictureButton onRefresh={onRefreshPicture} />}
           {/* Performance / Weight Tier */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -900,11 +905,8 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
             <div className="grid grid-cols-2 gap-2">
               {BUILT_IN_VISUAL_PRESETS.map((preset) => {
                 const active = videoPref.color.preset === preset.id;
-                const previewFilter = buildVideoColorFilterCss({
-                  ...preset.color,
-                  // Mild visual brightness hint for gamma preview thumbnail
-                  brightness: preset.color.brightness * Math.pow(preset.color.gamma, 0.35),
-                });
+                const transferId = `hp-preview-${preset.id}`;
+                const previewFilter = buildVideoColorFilterCss(preset.color, { transferId });
                 return (
                   <button
                     key={preset.id}
@@ -919,6 +921,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                     }`}
                   >
                     <div className="relative h-16 w-full bg-[#0B1120] overflow-hidden">
+                      <VideoColorTransfer id={transferId} color={preset.color} />
                       {thumbnailUrl ? (
                         <img
                           src={thumbnailUrl}
@@ -1118,12 +1121,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
             </span>
             <button
               type="button"
-              onClick={() =>
-                onUpdateVideoPref((prev) => ({
-                  ...prev,
-                  color: { preset: 'neutral', ...NEUTRAL_COLOR_VALUES },
-                }))
-              }
+              onClick={() => applyBuiltInPreset('neutral')}
               className="min-h-[28px] px-2 rounded-md bg-[#1E293B] hover:bg-[#283548] text-[11px] text-[#CBD5E1]"
             >
               Neutral colors
@@ -1135,9 +1133,9 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
               <span className="text-[#94A3B8]">Brightness</span>
               <input
                 type="range"
-                min={0.5}
-                max={1.5}
-                step={0.02}
+                min={0.25}
+                max={2}
+                step={0.01}
                 value={videoPref.color.brightness}
                 onChange={(e) => updateColorField('brightness', Number(e.target.value))}
                 aria-label="Brightness"
@@ -1152,9 +1150,9 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
               <span className="text-[#94A3B8]">Contrast</span>
               <input
                 type="range"
-                min={0.5}
-                max={1.5}
-                step={0.02}
+                min={0}
+                max={2}
+                step={0.01}
                 value={videoPref.color.contrast}
                 onChange={(e) => updateColorField('contrast', Number(e.target.value))}
                 aria-label="Contrast"
@@ -1170,8 +1168,8 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
               <input
                 type="range"
                 min={0.5}
-                max={2.0}
-                step={0.02}
+                max={2}
+                step={0.01}
                 value={videoPref.color.gamma}
                 onChange={(e) => updateColorField('gamma', Number(e.target.value))}
                 aria-label="Gamma"
@@ -1191,8 +1189,8 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
               <input
                 type="range"
                 min={0}
-                max={2}
-                step={0.02}
+                max={3}
+                step={0.01}
                 value={videoPref.color.saturation}
                 onChange={(e) => updateColorField('saturation', Number(e.target.value))}
                 aria-label="Saturation"
@@ -1239,7 +1237,7 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
           </div>
 
           <p className="text-[11px] text-[#94A3B8] leading-relaxed">
-            Gamma applies a true nonlinear midtone curve (1.00 neutral) strictly to the video picture — captions and player controls stay unaffected.
+            Gamma adjusts midtones. Warmth shifts between blue and amber. Use Compare to see the original. Moving a slider returns to your edits.
           </p>
         </div>
       )}
@@ -1600,21 +1598,21 @@ export const VideoMenu: React.FC<VideoMenuProps> = ({
                 type="button"
                 role="switch"
                 data-testid="toggle-magnifier-switch"
-                aria-checked={videoPref.magnifierWidgetVisible}
+                aria-checked={videoPref.showMagnifierWidget}
                 aria-label="Show magnifier widget"
                 onClick={() =>
                   onUpdateVideoPref((prev) => ({
                     ...prev,
-                    magnifierWidgetVisible: !prev.magnifierWidgetVisible,
+                    showMagnifierWidget: !prev.showMagnifierWidget,
                   }))
                 }
                 className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                  videoPref.magnifierWidgetVisible ? 'bg-[#38BDF8]' : 'bg-[#1E293B]'
+                  videoPref.showMagnifierWidget ? 'bg-[#38BDF8]' : 'bg-[#1E293B]'
                 }`}
               >
                 <span
                   className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
-                    videoPref.magnifierWidgetVisible
+                    videoPref.showMagnifierWidget
                       ? 'translate-x-6 bg-[#030712]'
                       : 'translate-x-1 bg-[#94A3B8]'
                   }`}

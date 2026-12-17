@@ -225,6 +225,7 @@ export function parsePlayerProfileBackup(rawText: string): ParsedProfileBackupRe
     audio: {
       ...defaults.audio,
       ...savedAudio,
+      showAudioVisualizer: savedAudio.showAudioVisualizer === true,
       volume:
         typeof savedAudio.volume === 'number' && Number.isFinite(savedAudio.volume)
           ? Math.max(0, Math.min(1, savedAudio.volume))
@@ -249,6 +250,7 @@ export function parsePlayerProfileBackup(rawText: string): ParsedProfileBackupRe
     video: {
       ...defaults.video,
       ...savedVideo,
+      showMagnifierWidget: savedVideo.showMagnifierWidget === true,
       anime4kQuality,
       episodesViewMode: normalizeEpisodesViewMode(savedVideo.episodesViewMode),
       customPresets,
